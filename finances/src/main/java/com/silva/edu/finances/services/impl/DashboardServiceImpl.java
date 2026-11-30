@@ -1,6 +1,7 @@
 package com.silva.edu.finances.services.impl;
 
 import com.silva.edu.finances.domain.dtos.response.DashboardPendingResponse;
+import com.silva.edu.finances.domain.dtos.response.DashboardReportResponse;
 import com.silva.edu.finances.domain.dtos.response.DashboardSummaryResponse;
 import com.silva.edu.finances.domain.dtos.response.InvestmentSummaryResponse;
 import com.silva.edu.finances.domain.entities.CreditCard;
@@ -31,7 +32,9 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -42,6 +45,9 @@ public class DashboardServiceImpl implements DashboardService {
     private static final int LIVING_COST_MIN_MONTHS = 3;
     private static final int INVESTMENT_AVERAGE_MONTHS = 3;
     private static final int TOP_CATEGORIES = 5;
+    private static final int REPORT_CATEGORIES = 8;
+    private static final int REPORT_MIN_MONTHS = 3;
+    private static final int REPORT_MAX_MONTHS = 12;
     private static final java.time.format.DateTimeFormatter MM_YYYY = java.time.format.DateTimeFormatter.ofPattern("MM/yyyy");
 
     private final FinanceAccountService accounts;
@@ -157,7 +163,6 @@ public class DashboardServiceImpl implements DashboardService {
             if (Boolean.TRUE.equals(row[0])) monthIncome = total;
             else monthExpenses = total;
         }
-        BigDecimal monthNet = monthIncome.subtract(monthExpenses);
 
         BigDecimal monthContributions = ZERO;
         BigDecimal monthWithdrawals = ZERO;
@@ -167,6 +172,11 @@ public class DashboardServiceImpl implements DashboardService {
             if (Boolean.TRUE.equals(row[0])) monthWithdrawals = total;
             else monthContributions = total;
         }
+        // Investimento não é consumo: aporte fica no bloco de investimentos e o resgate
+        // não infla a receita. O resultado do mês olha só o que entrou e saiu do bolso.
+        monthIncome = monthIncome.subtract(monthWithdrawals);
+        monthExpenses = monthExpenses.subtract(monthContributions);
+        BigDecimal monthNet = monthIncome.subtract(monthExpenses);
 
         BigDecimal investmentBalance = ZERO;
         for (Object[] row : transactions.sumByClassification(owner, accountId,
@@ -223,7 +233,7 @@ public class DashboardServiceImpl implements DashboardService {
         List<DashboardSummaryResponse.CategoryShare> topCategories = new ArrayList<>();
         for (Object[] row : transactions.topExpenseCategories(owner, accountId, monthStart, monthToDateEnd,
                 PageRequest.of(0, TOP_CATEGORIES))) {
-            BigDecimal amount = (BigDecimal) row[3];
+            BigDecimal amount = (BigDecimal) row[4];
             BigDecimal share = monthExpenses.signum() == 0 ? ZERO
                     : amount.multiply(BigDecimal.valueOf(100)).divide(monthExpenses, 1, RoundingMode.HALF_UP);
             topCategories.add(new DashboardSummaryResponse.CategoryShare(
@@ -258,8 +268,96 @@ public class DashboardServiceImpl implements DashboardService {
                 new DashboardSummaryResponse.Cards(openInvoicesTotal, cardShares));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public DashboardReportResponse reports(String accountId, int months) {
+        accounts.requireAccess(accountId);
+        UUID owner = accounts.ownerOf(accountId);
+        int window = Math.max(REPORT_MIN_MONTHS, Math.min(months, REPORT_MAX_MONTHS));
+        LocalDate today = LocalDate.now(UTC);
+        YearMonth current = YearMonth.from(today);
+        YearMonth firstMonth = current.minusMonths(window - 1L);
+        Date start = atStartOfDay(firstMonth.atDay(1));
+        Date end = atStartOfDay(today.plusDays(1));
+
+        Map<YearMonth, MonthTotals> flows = new LinkedHashMap<>();
+        for (int offset = 0; offset < window; offset++) flows.put(firstMonth.plusMonths(offset), new MonthTotals());
+        for (Object[] row : transactions.sumByMonthAndClassificationBetween(owner, accountId, start, end)) {
+            YearMonth month = YearMonth.of(((Number) row[0]).intValue(), ((Number) row[1]).intValue());
+            MonthTotals totals = flows.get(month);
+            if (totals == null) continue; // fora da janela (fuso/data limítrofe)
+            totals.add(Boolean.TRUE.equals(row[2]), (CategoryClassification) row[3], (BigDecimal) row[4]);
+        }
+
+        List<DashboardReportResponse.MonthFlow> monthly = new ArrayList<>();
+        BigDecimal income = ZERO;
+        BigDecimal expenses = ZERO;
+        BigDecimal essential = ZERO;
+        BigDecimal recreation = ZERO;
+        BigDecimal investments = ZERO;
+        for (Map.Entry<YearMonth, MonthTotals> entry : flows.entrySet()) {
+            MonthTotals totals = entry.getValue();
+            BigDecimal net = totals.income.subtract(totals.expenses);
+            monthly.add(new DashboardReportResponse.MonthFlow(entry.getKey().toString(), totals.income,
+                    totals.expenses, net, totals.essential, totals.recreation, totals.investments));
+            income = income.add(totals.income);
+            expenses = expenses.add(totals.expenses);
+            essential = essential.add(totals.essential);
+            recreation = recreation.add(totals.recreation);
+            investments = investments.add(totals.investments);
+        }
+        BigDecimal net = income.subtract(expenses);
+
+        List<DashboardReportResponse.CategoryAmount> categories = new ArrayList<>();
+        for (Object[] row : transactions.topExpenseCategories(owner, accountId, start, end,
+                PageRequest.of(0, REPORT_CATEGORIES))) {
+            BigDecimal amount = (BigDecimal) row[4];
+            BigDecimal share = expenses.signum() == 0 ? ZERO
+                    : amount.multiply(BigDecimal.valueOf(100)).divide(expenses, 1, RoundingMode.HALF_UP);
+            CategoryClassification classification = (CategoryClassification) row[3];
+            categories.add(new DashboardReportResponse.CategoryAmount(
+                    row[0] == null ? null : row[0].toString(), (String) row[1], (String) row[2],
+                    classification == null ? null : classification.name(), amount, share));
+        }
+
+        return new DashboardReportResponse(accountId, window, Instant.now(),
+                firstMonth.toString(), current.toString(),
+                new DashboardReportResponse.Totals(income, expenses, net, savingsRate(net, income),
+                        essential, recreation, investments),
+                monthly, categories);
+    }
+
     private static Date atStartOfDay(LocalDate date) {
         return Date.from(date.atStartOfDay(UTC).toInstant());
+    }
+
+    // Percentual do resultado sobre a receita do período; sem receita não há base.
+    static BigDecimal savingsRate(BigDecimal net, BigDecimal income) {
+        if (income == null || income.signum() <= 0) return ZERO.setScale(1, RoundingMode.HALF_UP);
+        return net.multiply(BigDecimal.valueOf(100)).divide(income, 1, RoundingMode.HALF_UP);
+    }
+
+    /** Acumulador de um mês: investimento fica separado do consumo. */
+    private static final class MonthTotals {
+        private BigDecimal income = ZERO;
+        private BigDecimal expenses = ZERO;
+        private BigDecimal essential = ZERO;
+        private BigDecimal recreation = ZERO;
+        private BigDecimal investments = ZERO;
+
+        private void add(boolean income, CategoryClassification classification, BigDecimal value) {
+            if (classification == CategoryClassification.INVESTMENT) {
+                investments = investments.add(income ? value.negate() : value);
+                return;
+            }
+            if (income) {
+                this.income = this.income.add(value);
+                return;
+            }
+            expenses = expenses.add(value);
+            if (classification == CategoryClassification.ESSENTIAL) essential = essential.add(value);
+            else if (classification == CategoryClassification.RECREATION) recreation = recreation.add(value);
+        }
     }
 
     private static BigDecimal nz(BigDecimal value) {

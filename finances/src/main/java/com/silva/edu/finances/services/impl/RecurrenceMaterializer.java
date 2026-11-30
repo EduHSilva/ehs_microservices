@@ -97,7 +97,8 @@ public class RecurrenceMaterializer {
         transaction.setIncome(recurrence.isIncome());
         transaction.setCategory(recurrence.getCategory());
         transaction.setRecurrence(recurrence);
-        transaction.setExecutionDate(toDate(due));
+        // Meio-dia UTC: o dia da ocorrência não muda ao ser convertido para o fuso do cliente.
+        transaction.setExecutionDate(toNoonDate(due));
         transaction.setStatus(TransactionStatus.PENDING);
         // Ocorrências de recorrência com cartão nascem CARD e herdam o cartão.
         transaction.setCreditCard(recurrence.getCreditCard());
@@ -108,6 +109,10 @@ public class RecurrenceMaterializer {
 
     private static Date toDate(LocalDate date) {
         return Date.from(date.atStartOfDay(ZONE).toInstant());
+    }
+
+    private static Date toNoonDate(LocalDate date) {
+        return Date.from(date.atTime(12, 0).atZone(ZONE).toInstant());
     }
 
     private static LocalDate toLocalDate(Date date) {

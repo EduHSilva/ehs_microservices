@@ -3,6 +3,7 @@ package com.silva.edu.finances.controllers;
 import com.edu.silva.common.DefaultResponse;
 import com.silva.edu.finances.domain.DashboardHorizon;
 import com.silva.edu.finances.domain.dtos.response.DashboardPendingResponse;
+import com.silva.edu.finances.domain.dtos.response.DashboardReportResponse;
 import com.silva.edu.finances.domain.dtos.response.DashboardSummaryResponse;
 import com.silva.edu.finances.domain.dtos.response.InvestmentSummaryResponse;
 import com.silva.edu.finances.services.DashboardService;
@@ -49,6 +50,14 @@ public class DashboardController {
             @RequestParam(defaultValue = "90") @Min(30) @Max(180) int days) {
         int horizonDays = horizon(month, days);
         return ResponseEntity.ok(new DefaultResponse<>("Dashboard summary calculated", service.summary(accountId, horizonDays)));
+    }
+
+    /** Série mensal e rankings dos relatórios; janela termina no mês corrente (até hoje). */
+    @GetMapping("/dashboard/reports")
+    public ResponseEntity<DefaultResponse<DashboardReportResponse>> reports(
+            @RequestParam @NotBlank String accountId,
+            @RequestParam(defaultValue = "6") @Min(3) @Max(12) int months) {
+        return ResponseEntity.ok(new DefaultResponse<>("Dashboard reports calculated", service.reports(accountId, months)));
     }
 
     /** Quando o mês é informado, o horizonte vai até o último dia dele; senão vale `days`. */

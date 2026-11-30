@@ -80,7 +80,7 @@ public class StatementImportServiceImpl implements StatementImportService {
                 transaction.setTitle(line.description().trim());
                 transaction.setValue(line.amount());
                 transaction.setIncome(line.income());
-                transaction.setExecutionDate(Date.from(line.date().atStartOfDay().toInstant(ZoneOffset.UTC)));
+                transaction.setExecutionDate(Date.from(line.date().atTime(12, 0).toInstant(ZoneOffset.UTC)));
                 transaction.setCategory(line.categoryId() == null ? null : categories
                         .requireAccessible(line.categoryId()));
                 // Sai de DELETED e volta para a revisão, reaproveitando a chave única.
@@ -99,7 +99,7 @@ public class StatementImportServiceImpl implements StatementImportService {
             transaction.setTitle(line.description().trim());
             transaction.setValue(line.amount());
             transaction.setIncome(line.income());
-            transaction.setExecutionDate(Date.from(line.date().atStartOfDay().toInstant(ZoneOffset.UTC)));
+            transaction.setExecutionDate(Date.from(line.date().atTime(12, 0).toInstant(ZoneOffset.UTC)));
             transaction.setStatus(TransactionStatus.REVIEW);
             // Extrato nunca cria CARD/TRANSFER/INVOICE_PAYMENT (sem casamento de fatura no v1).
             transaction.setEntryType(TransactionEntryType.NORMAL);

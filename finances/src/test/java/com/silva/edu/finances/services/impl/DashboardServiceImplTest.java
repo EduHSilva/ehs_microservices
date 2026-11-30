@@ -41,4 +41,18 @@ class DashboardServiceImplTest {
         assertThat(DashboardServiceImpl.perMonthAverage(BigDecimal.valueOf(0), 0, 4))
                 .isZero();
     }
+
+    @Test
+    void savingsRateIsNetOverIncome() {
+        assertThat(DashboardServiceImpl.savingsRate(BigDecimal.valueOf(250), BigDecimal.valueOf(1000)))
+                .isEqualByComparingTo(BigDecimal.valueOf(25));
+        assertThat(DashboardServiceImpl.savingsRate(BigDecimal.valueOf(-100), BigDecimal.valueOf(400)))
+                .isEqualByComparingTo(BigDecimal.valueOf(-25));
+    }
+
+    @Test
+    void savingsRateIsZeroWithoutIncome() {
+        assertThat(DashboardServiceImpl.savingsRate(BigDecimal.valueOf(500), BigDecimal.ZERO))
+                .isZero();
+    }
 }

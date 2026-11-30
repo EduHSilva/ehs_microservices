@@ -167,7 +167,9 @@ public class MonthlyGoalServiceImpl implements MonthlyGoalService {
         transaction.setValue(request.amount());
         transaction.setIncome(false);
         transaction.setCategory(investmentCategory);
-        transaction.setExecutionDate(java.util.Date.from(request.date().atStartOfDay(ZoneOffset.UTC).toInstant()));
+        // Meio-dia UTC: mantém o dia escolhido em qualquer fuso de leitura (00:00 UTC virava
+        // "31 do mês anterior" em clientes que convertiam para o fuso local).
+        transaction.setExecutionDate(java.util.Date.from(request.date().atTime(12, 0).toInstant(ZoneOffset.UTC)));
         transaction.setStatus(TransactionStatus.OK);
         transaction.setEntryType(TransactionEntryType.NORMAL);
         return transactions.save(transaction);

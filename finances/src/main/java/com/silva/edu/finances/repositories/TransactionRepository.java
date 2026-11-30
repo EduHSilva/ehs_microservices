@@ -100,9 +100,16 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     List<Object[]> monthsWithClassificationBetween(@Param("userId") UUID userId, @Param("accountId") String accountId,
                                                    @Param("classification") com.silva.edu.finances.domain.enums.CategoryClassification classification,
                                                    @Param("start") Date start, @Param("end") Date end);
-    @Query("select c.id, c.title, c.color, coalesce(sum(t.value), 0) from Transaction t left join t.category c where t.userId = :userId and t.accountId = :accountId and t.entryType in " + REPORT_TYPES + " and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.OK and t.income = false and t.executionDate >= :start and t.executionDate < :end group by c.id, c.title, c.color order by coalesce(sum(t.value), 0) desc")
+    // Ranking de despesas sem aportes/resgates de investimento: o resultado do mês e
+    // os relatórios tratam investimento como transferência de patrimônio, não consumo.
+    @Query("select c.id, c.title, c.color, c.classification, coalesce(sum(t.value), 0) from Transaction t left join t.category c where t.userId = :userId and t.accountId = :accountId and t.entryType in " + REPORT_TYPES + " and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.OK and t.income = false and (c.classification is null or c.classification <> com.silva.edu.finances.domain.enums.CategoryClassification.INVESTMENT) and t.executionDate >= :start and t.executionDate < :end group by c.id, c.title, c.color, c.classification order by coalesce(sum(t.value), 0) desc")
     List<Object[]> topExpenseCategories(@Param("userId") UUID userId, @Param("accountId") String accountId,
                                         @Param("start") Date start, @Param("end") Date end, Pageable pageable);
+    // Série mensal agrupada por direção e classificação: uma linha por mês/entrada/saída
+    // (inclusive categoria nula). O serviço separa investimento de consumo.
+    @Query("select year(t.executionDate), month(t.executionDate), t.income, c.classification, coalesce(sum(t.value), 0) from Transaction t left join t.category c where t.userId = :userId and t.accountId = :accountId and t.entryType in " + REPORT_TYPES + " and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.OK and t.executionDate >= :start and t.executionDate < :end group by year(t.executionDate), month(t.executionDate), t.income, c.classification")
+    List<Object[]> sumByMonthAndClassificationBetween(@Param("userId") UUID userId, @Param("accountId") String accountId,
+                                                      @Param("start") Date start, @Param("end") Date end);
     @Modifying
     @Query("update Transaction t set t.accountId = :accountId where t.userId = :userId and t.accountId is null")
     int assignLegacyTransactions(@Param("userId") UUID userId, @Param("accountId") String accountId);
