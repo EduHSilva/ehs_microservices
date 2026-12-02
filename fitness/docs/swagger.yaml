@@ -91,6 +91,11 @@ definitions:
         type: string
       photo:
         $ref: '#/definitions/diet.PhotoField'
+      portion_grams:
+        type: number
+      portion_label:
+        description: 'Medida caseira de referência do catálogo (ex.: fatia = 25 g).'
+        type: string
       protein:
         type: number
       quantity:
@@ -123,6 +128,17 @@ definitions:
       code:
         type: string
       message:
+        type: string
+    type: object
+  professional.ProfessionalCard:
+    properties:
+      domains:
+        items:
+          type: string
+        type: array
+      id:
+        type: string
+      name:
         type: string
     type: object
   student.InviteCard:
@@ -369,6 +385,19 @@ info:
 paths:
   /config/history:
     get:
+      parameters:
+      - description: Aluno (ausente = o próprio usuário)
+        in: query
+        name: student_id
+        type: string
+      - description: Início do intervalo (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: Fim do intervalo (YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
       produces:
       - application/json
       responses:
@@ -377,15 +406,23 @@ paths:
           schema:
             additionalProperties: true
             type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/helper.ErrorResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/helper.ErrorResponse'
-      summary: Lê o acompanhamento do dia
+      summary: Lê o acompanhamento diário
       tags:
       - Configuração
     put:
@@ -682,6 +719,30 @@ paths:
       summary: Lista as refeições
       tags:
       - Dieta
+  /professionals:
+    get:
+      description: Diretório público (autenticado) de personal trainers e nutricionistas
+        ativos.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/professional.ProfessionalCard'
+            type: array
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Lista profissionais
+      tags:
+      - Profissionais
   /students:
     get:
       parameters:

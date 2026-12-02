@@ -273,6 +273,37 @@ services:
       - "8989:8989"
 
 
+  assistant:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: assistant
+    container_name: assistant
+    restart: unless-stopped
+    depends_on:
+      service-discover:
+        condition: service_healthy
+      finances:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://localhost:8787/actuator/health" ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-discover:8761/eureka/
+      FINANCES_SERVICE_URL: http://finances:8989
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-local-internal-token}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-openai/gpt-oss-120b}
+      ASSISTANT_FALLBACK_MODEL: ${ASSISTANT_FALLBACK_MODEL:-openai/gpt-oss-20b}
+      ASSISTANT_QUOTA_USER: ${ASSISTANT_QUOTA_USER:-60}
+      ASSISTANT_QUOTA_GLOBAL: ${ASSISTANT_QUOTA_GLOBAL:-300}
+    ports:
+      - "8787:8787"
+
+
   tasks:
     build:
       context: .

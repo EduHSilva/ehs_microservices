@@ -42,6 +42,8 @@ public interface UserService {
 
     Optional<InternalUserProfileDTO> findInternalProfileByEmail(String email);
 
+    List<InternalUserProfileDTO> findInternalProfilesByRole(UserRole role);
+
     UserResponseDTO update(UUID id, UpdateUserRequestDTO request);
 
     UserResponseDTO addRoles(UUID id, List<UserRole> roles);

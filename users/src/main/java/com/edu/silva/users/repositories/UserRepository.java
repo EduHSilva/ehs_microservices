@@ -1,6 +1,7 @@
 package com.edu.silva.users.repositories;
 
 import com.edu.silva.users.domain.entities.User;
+import com.edu.silva.users.domain.enums.UserRole;
 import com.edu.silva.users.domain.enums.UserStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -28,6 +29,10 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     long countByStatus(UserStatus status);
 
     long countByCompanyIsNull();
+
+    /** Perfis ativos que possuem a role (ex.: listar personal e nutricionistas). */
+    @Query("select distinct u from User u join u.roles r where r = :role and u.status = :status order by u.username asc")
+    List<User> findByRoleAndStatus(@Param("role") UserRole role, @Param("status") UserStatus status);
 
     @Query("select u.createdDate from User u")
     List<Date> findAllCreatedDates();

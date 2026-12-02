@@ -346,6 +346,18 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional
+    public List<InternalUserProfileDTO> findInternalProfilesByRole(UserRole role) {
+        if (role == null) {
+            return List.of();
+        }
+        return repository.findByRoleAndStatus(role, UserStatus.OK)
+                .stream()
+                .map(InternalUserProfileDTO::from)
+                .toList();
+    }
+
+    @Override
     public UserResponseDTO update(UUID id, UpdateUserRequestDTO updateUserRequest) {
         return repository.findById(id)
                 .map(user -> {

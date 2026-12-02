@@ -23,7 +23,27 @@ const docTemplate = `{
                 "tags": [
                     "Configuração"
                 ],
-                "summary": "Lê o acompanhamento do dia",
+                "summary": "Lê o acompanhamento diário",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Aluno (ausente = o próprio usuário)",
+                        "name": "student_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Início do intervalo (YYYY-MM-DD)",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Fim do intervalo (YYYY-MM-DD)",
+                        "name": "to",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -32,8 +52,20 @@ const docTemplate = `{
                             "additionalProperties": true
                         }
                     },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/helper.ErrorResponse"
                         }
@@ -483,6 +515,41 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/professionals": {
+            "get": {
+                "description": "Diretório público (autenticado) de personal trainers e nutricionistas ativos.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Profissionais"
+                ],
+                "summary": "Lista profissionais",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/professional.ProfessionalCard"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/helper.ErrorResponse"
                         }
@@ -1720,6 +1787,13 @@ const docTemplate = `{
                 "photo": {
                     "$ref": "#/definitions/diet.PhotoField"
                 },
+                "portion_grams": {
+                    "type": "number"
+                },
+                "portion_label": {
+                    "description": "Medida caseira de referência do catálogo (ex.: fatia = 25 g).",
+                    "type": "string"
+                },
                 "protein": {
                     "type": "number"
                 },
@@ -1769,6 +1843,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "professional.ProfessionalCard": {
+            "type": "object",
+            "properties": {
+                "domains": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
                     "type": "string"
                 }
             }

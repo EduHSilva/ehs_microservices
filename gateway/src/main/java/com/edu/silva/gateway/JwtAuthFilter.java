@@ -112,9 +112,20 @@ public class JwtAuthFilter implements GlobalFilter {
             }
         }
 
+        // O assistente não é uma aplicação: no piloto ele só atende tokens do
+        // Finanças e recebe o escopo explícito para recusar qualquer outro uso.
+        String assistantScope = null;
+        if (appScope.isEmpty() && "assistant".equalsIgnoreCase(service)) {
+            assistantScope = resolveAssistantScope(jwt.getAudience(), roles);
+            if (assistantScope == null) {
+                exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
+                return exchange.getResponse().setComplete();
+            }
+        }
+
         String subject = jwt.getSubject();
         String rolesHeader = roles == null ? "" : String.join(",", roles);
-        String appScopeHeader = taskScope;
+        String appScopeHeader = taskScope != null ? taskScope : assistantScope;
 
         exchange = exchange.mutate()
                 .request(builder ->
@@ -146,6 +157,18 @@ public class JwtAuthFilter implements GlobalFilter {
             }
         }
         return null;
+    }
+
+    /**
+     * Escopo do piloto do assistente: somente tokens emitidos para o Finanças
+     * (aud) e usuários com a role correspondente. O serviço recebe
+     * {@code X-App-Scope=FINANCES} e recusa qualquer outro valor.
+     */
+    private String resolveAssistantScope(List<String> audience, List<String> roles) {
+        AppScope finances = AppScope.FINANCES;
+        boolean audienceMatches = audience != null && audience.stream()
+                .anyMatch(aud -> finances.name().equalsIgnoreCase(aud));
+        return audienceMatches && finances.allows(roles) ? finances.name() : null;
     }
 
     private String getClientIp(ServerWebExchange exchange) {

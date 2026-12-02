@@ -26,6 +26,7 @@
         <module>budgets</module>
         <module>notifications</module>
         <module>finances</module>
+        <module>assistant</module>
         <module>tasks</module>
         <module>study</module>
     </modules>

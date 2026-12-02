@@ -277,8 +277,39 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD obrigatória}
       SERVER_URL: ${SERVER_URL:?SERVER_URL obrigatória}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN obrigatória}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8989/actuator/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 50s
+    networks:
+      - backend
+
+  # --------------------------------------------------
+  # ASSISTANT (chat de IA somente leitura)
+  # --------------------------------------------------
+
+  assistant:
+    image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/assistant:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      service-discover:
+        condition: service_healthy
+      finances:
+        condition: service_healthy
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-discover:8761/eureka/
+      FINANCES_SERVICE_URL: http://finances:8989
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN obrigatória}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-openai/gpt-oss-120b}
+      ASSISTANT_FALLBACK_MODEL: ${ASSISTANT_FALLBACK_MODEL:-openai/gpt-oss-20b}
+      ASSISTANT_QUOTA_USER: ${ASSISTANT_QUOTA_USER:-60}
+      ASSISTANT_QUOTA_GLOBAL: ${ASSISTANT_QUOTA_GLOBAL:-300}
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8787/actuator/health"]
       interval: 20s
       timeout: 5s
       retries: 10

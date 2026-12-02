@@ -175,6 +175,24 @@ func List(ids []string) (map[string]Profile, error) {
 	return profiles, nil
 }
 
+// ListByRole returns the active accounts that hold the given role. Used by the
+// professional directory (personal trainers and nutritionists).
+func ListByRole(role string) ([]Profile, error) {
+	role = strings.TrimSpace(role)
+	if role == "" {
+		return []Profile{}, nil
+	}
+
+	var response envelope[[]Profile]
+	if err := getClient().get("/internal/profiles/by-role?role="+url.QueryEscape(role), &response); err != nil {
+		return nil, err
+	}
+	if response.Data == nil {
+		return []Profile{}, nil
+	}
+	return response.Data, nil
+}
+
 func (c *Client) get(path string, target any) error {
 	status, err := c.getStatus(path, target)
 	if err != nil {

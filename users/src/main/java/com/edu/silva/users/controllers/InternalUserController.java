@@ -2,6 +2,7 @@ package com.edu.silva.users.controllers;
 
 import com.edu.silva.common.DefaultResponse;
 import com.edu.silva.users.domain.dtos.responses.InternalUserProfileDTO;
+import com.edu.silva.users.domain.enums.UserRole;
 import com.edu.silva.users.services.UserService;
 import io.swagger.v3.oas.annotations.Hidden;
 import lombok.NonNull;
@@ -48,6 +49,15 @@ public class InternalUserController {
         requireInternalToken(token);
         return ResponseEntity.ok(new DefaultResponse<>(
                 "Profiles successfully retrieved", service.findInternalProfiles(ids)));
+    }
+
+    @GetMapping("/profiles/by-role")
+    public ResponseEntity<@NonNull DefaultResponse<List<InternalUserProfileDTO>>> profilesByRole(
+            @RequestParam("role") UserRole role,
+            @RequestHeader(INTERNAL_TOKEN_HEADER) String token) {
+        requireInternalToken(token);
+        return ResponseEntity.ok(new DefaultResponse<>(
+                "Profiles successfully retrieved", service.findInternalProfilesByRole(role)));
     }
 
     @GetMapping("/profiles/by-email")
