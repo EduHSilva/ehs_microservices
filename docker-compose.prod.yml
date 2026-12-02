@@ -270,6 +270,8 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     environment:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-discover:8761/eureka/
 
@@ -277,6 +279,13 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD obrigatória}
       SERVER_URL: ${SERVER_URL:?SERVER_URL obrigatória}
+      # Sem estas variáveis o app cai no localhost e o health do RabbitMQ fica DOWN,
+      # derrubando o /actuator/health (healthcheck do compose).
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
+      USERS_SERVICE_URL: http://users:8181
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN obrigatória}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8989/actuator/health"]

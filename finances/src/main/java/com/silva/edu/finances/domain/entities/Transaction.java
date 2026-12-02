@@ -62,7 +62,7 @@ public class Transaction implements Serializable {
     @Column(name = "import_source", length = 40)
     private String importSource;
     @Enumerated(EnumType.STRING)
-    @Column(name = "entry_type", nullable = false, columnDefinition = "varchar(20) default 'NORMAL'")
+    @Column(name = "entry_type", nullable = false, length = 20)
     private TransactionEntryType entryType;
     @ManyToOne
     private CreditCard creditCard;
