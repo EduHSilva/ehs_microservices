@@ -221,8 +221,7 @@ public class DashboardServiceImpl implements DashboardService {
         var reserveGoal = goals.findFirstByUserIdAndAccountIdAndReserveTrue(owner, accountId);
         if (reserveGoal.isPresent()) {
             var goal = reserveGoal.get();
-            LocalDate savingStart = goal.getDtInicio() != null ? goal.getDtInicio()
-                    : YearMonth.parse(goal.getPeriodMonth()).atDay(1);
+            LocalDate savingStart = YearMonth.parse(goal.getPeriodMonth()).atDay(1);
             BigDecimal saved = nz(goal.getInitialBalance())
                     .add(nz(contributions.sumForGoalAndPeriod(goal.getId(), owner, savingStart, today.plusDays(1))));
             BigDecimal reserveMonths = livingCost == null || livingCost.signum() == 0 ? null

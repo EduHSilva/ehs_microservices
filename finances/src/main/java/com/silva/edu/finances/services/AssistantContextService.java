@@ -208,10 +208,10 @@ public class AssistantContextService {
     }
 
     private List<AssistantSnapshotResponse.GoalSummary> goalSummaries(String accountId, YearMonth month) {
-        List<MonthlyGoalResponse> list = goals.list(accountId, month.toString(), 0, 10).getContent();
+        List<MonthlyGoalResponse> list = goals.list(accountId, 0, 10).getContent();
         List<AssistantSnapshotResponse.GoalSummary> result = new ArrayList<>();
         for (MonthlyGoalResponse goal : list) {
-            if (!goal.active() || goal.id() == null) continue;
+            if (!goal.active() || goal.paused() || goal.id() == null) continue;
             try {
                 MonthlyGoalSummaryResponse summary = goals.summary(goal.id(), month.toString());
                 if (summary == null) continue;

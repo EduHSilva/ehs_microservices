@@ -8,7 +8,7 @@ import org.springframework.data.domain.Page;
 import java.util.UUID;
 
 public interface MonthlyGoalService {
-    Page<MonthlyGoalResponse> list(String accountId, String periodMonth, int page, int size);
+    Page<MonthlyGoalResponse> list(String accountId, int page, int size);
     MonthlyGoalResponse create(MonthlyGoalRequest request);
     MonthlyGoalResponse update(UUID id, MonthlyGoalRequest request);
     void delete(UUID id);

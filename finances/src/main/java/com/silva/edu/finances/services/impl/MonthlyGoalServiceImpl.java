@@ -50,11 +50,10 @@ public class MonthlyGoalServiceImpl implements MonthlyGoalService {
     }
 
     @Override @Transactional(readOnly = true)
-    public Page<MonthlyGoalResponse> list(String accountId, String periodMonth, int page, int size) {
+    public Page<MonthlyGoalResponse> list(String accountId, int page, int size) {
         UUID owner = accountService.ownerOf(accountId);
-        YearMonth month = YearMonth.parse(periodMonth);
-        return goals.findApplicable(owner, accountId, periodMonth,
-                month.atDay(1), month.atEndOfMonth(), PageRequest.of(page, size)).map(this::response);
+        return goals.findAllByUserIdAndAccountIdAndActiveTrueOrderByPausedAscTitleAsc(
+                owner, accountId, PageRequest.of(page, size)).map(this::response);
     }
 
     @Override public MonthlyGoalResponse create(MonthlyGoalRequest request) {
@@ -70,12 +69,16 @@ public class MonthlyGoalServiceImpl implements MonthlyGoalService {
         validate(request);
         accountService.requireAccess(request.accountId());
         MonthlyGoal goal = findGoal(id);
+        if (goal.isActive() && !request.active() && savedOf(goal).signum() != 0)
+            throw new IllegalArgumentException("Only investments with zero balance can be archived");
         copy(request, goal);
         return response(goals.save(goal));
     }
 
     @Override public void delete(UUID id) {
         MonthlyGoal goal = findGoal(id);
+        if (savedOf(goal).signum() != 0)
+            throw new IllegalArgumentException("Only investments with zero balance can be deleted");
         UUID userId = goal.getUserId();
         contributions.findAllByGoalIdAndUserId(id, userId).forEach(this::deleteGeneratedTransaction);
         contributions.deleteAllByGoalIdAndUserId(id, userId);
@@ -88,8 +91,6 @@ public class MonthlyGoalServiceImpl implements MonthlyGoalService {
         YearMonth month = YearMonth.parse(periodMonth);
         LocalDate start = month.atDay(1);
         LocalDate end = month.plusMonths(1).atDay(1);
-        if (!appliesTo(goal, start, month.atEndOfMonth()))
-            throw new IllegalArgumentException("Goal does not apply to the requested month");
         BigDecimal base = transactions.sumConfirmedIncome(goal.getUserId(), goal.getAccountId(),
                 java.util.Date.from(start.atStartOfDay().toInstant(ZoneOffset.UTC)),
                 java.util.Date.from(end.atStartOfDay().toInstant(ZoneOffset.UTC)));
@@ -104,8 +105,8 @@ public class MonthlyGoalServiceImpl implements MonthlyGoalService {
 
         BigDecimal initialBalance = goal.getInitialBalance() == null ? BigDecimal.ZERO : goal.getInitialBalance();
         BigDecimal objective = goal.getObjective();
-        LocalDate savingStart = goal.getDtInicio() != null ? goal.getDtInicio()
-                : YearMonth.parse(goal.getPeriodMonth()).atDay(1);
+        // Sem datas: o acumulado conta desde o mês de criação da meta.
+        LocalDate savingStart = YearMonth.parse(goal.getPeriodMonth()).atDay(1);
         BigDecimal accumulated = contributions.sumForGoalAndPeriod(id, goal.getUserId(), savingStart, end);
         if (accumulated == null) accumulated = BigDecimal.ZERO;
         BigDecimal saved = initialBalance.add(accumulated);
@@ -189,21 +190,9 @@ public class MonthlyGoalServiceImpl implements MonthlyGoalService {
     private void validate(MonthlyGoalRequest request) {
         if (request.mode() == GoalMode.PERCENT_INCOME && request.amount().compareTo(BigDecimal.valueOf(100)) > 0)
             throw new IllegalArgumentException("Income percentage must be between 0 and 100");
-        if (request.dtInicio() == null && request.periodMonth() == null)
-            throw new IllegalArgumentException("Either periodMonth or dtInicio is required");
-        if (request.dtInicio() != null && request.dtFim() != null && request.dtFim().isBefore(request.dtInicio()))
-            throw new IllegalArgumentException("dtFim cannot be before dtInicio");
     }
     private void copy(MonthlyGoalRequest request, MonthlyGoal goal) {
-        YearMonth month = request.dtInicio() != null
-                ? YearMonth.from(request.dtInicio()) : YearMonth.parse(request.periodMonth());
-        LocalDate start = request.dtInicio() != null ? request.dtInicio() : month.atDay(1);
-        LocalDate end;
-        if (request.dtInicio() != null) {
-            end = request.dtFim();
-        } else {
-            end = request.dtFim() != null ? request.dtFim() : month.atEndOfMonth();
-        }
+        YearMonth month = YearMonth.parse(request.periodMonth());
         goal.setAccountId(request.accountId().trim());
         goal.setTitle(request.title().trim());
         goal.setMode(request.mode());
@@ -212,9 +201,8 @@ public class MonthlyGoalServiceImpl implements MonthlyGoalService {
         goal.setObjective(request.objective() == null || request.objective().signum() <= 0
                 ? null : request.objective());
         goal.setPeriodMonth(month.toString());
-        goal.setDtInicio(start);
-        goal.setDtFim(end);
         goal.setActive(request.active());
+        goal.setPaused(request.paused());
         if (request.reserve()) {
             goals.findAllByUserIdAndAccountIdAndReserveTrue(goal.getUserId(), goal.getAccountId())
                     .stream()
@@ -223,19 +211,16 @@ public class MonthlyGoalServiceImpl implements MonthlyGoalService {
         }
         goal.setReserve(request.reserve());
     }
-    private boolean appliesTo(MonthlyGoal goal, LocalDate start, LocalDate end) {
-        if (goal.getDtInicio() == null) return goal.getPeriodMonth().equals(YearMonth.from(start).toString());
-        return !goal.getDtInicio().isAfter(end) && (goal.getDtFim() == null || !goal.getDtFim().isBefore(start));
+    private BigDecimal savedOf(MonthlyGoal goal) {
+        BigDecimal initialBalance = goal.getInitialBalance() == null ? BigDecimal.ZERO : goal.getInitialBalance();
+        BigDecimal accumulated = contributions.sumForGoalAndPeriod(goal.getId(), goal.getUserId(),
+                YearMonth.parse(goal.getPeriodMonth()).atDay(1), LocalDate.now().plusDays(1));
+        return initialBalance.add(accumulated == null ? BigDecimal.ZERO : accumulated);
     }
     private MonthlyGoalResponse response(MonthlyGoal g) {
-        YearMonth legacyMonth = YearMonth.parse(g.getPeriodMonth());
-        LocalDate start = g.getDtInicio() != null ? g.getDtInicio() : legacyMonth.atDay(1);
-        LocalDate end = g.getDtFim() != null ? g.getDtFim()
-                : (g.getDtInicio() == null ? legacyMonth.atEndOfMonth() : null);
-        boolean recurring = end == null || YearMonth.from(end).isAfter(YearMonth.from(start));
         BigDecimal initialBalance = g.getInitialBalance() == null ? BigDecimal.ZERO : g.getInitialBalance();
         return new MonthlyGoalResponse(g.getId(), g.getAccountId(), g.getTitle(), g.getMode(),
-                g.getAmount(), initialBalance, g.getObjective(), g.getPeriodMonth(), start, end, recurring, g.isActive(),
+                g.getAmount(), initialBalance, g.getObjective(), g.getPeriodMonth(), g.isActive(), g.isPaused(),
                 g.isReserve());
     }
 }

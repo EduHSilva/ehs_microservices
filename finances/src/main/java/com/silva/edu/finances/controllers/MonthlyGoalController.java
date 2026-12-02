@@ -30,11 +30,10 @@ public class MonthlyGoalController {
     @GetMapping(BASE_URL)
     public ResponseEntity<DefaultResponse<PageResponse<MonthlyGoalResponse>>> list(
             @RequestParam @NotBlank String accountId,
-            @RequestParam @Pattern(regexp = "\\d{4}-(0[1-9]|1[0-2])") String periodMonth,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int size) {
         return ResponseEntity.ok(DefaultResponse.paged("Goals found successfully",
-                service.list(accountId, periodMonth, page, size), BASE_URL));
+                service.list(accountId, page, size), BASE_URL));
     }
 
     @PostMapping(BASE_URL)
