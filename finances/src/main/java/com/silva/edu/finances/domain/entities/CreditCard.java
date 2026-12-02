@@ -48,6 +48,6 @@ public class CreditCard implements Serializable {
     @Column(name = "due_day")
     private int dueDay;
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, columnDefinition = "varchar(20) default 'ACTIVE'")
+    @Column(nullable = false, length = 20)
     private CardStatus status;
 }
