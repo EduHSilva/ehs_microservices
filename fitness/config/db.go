@@ -5,6 +5,7 @@ import (
 	"health/schemas/config"
 	"health/schemas/diet"
 	"health/schemas/link"
+	"health/schemas/plan"
 	"health/schemas/workout"
 	"health/seeds"
 	"health/service/links"
@@ -28,6 +29,9 @@ var domainModels = []interface{}{
 	&diet.MealFood{},
 	&config.UserConfig{},
 	&config.History{},
+	&plan.TrainingPlan{},
+	&plan.TrainingPlanPhase{},
+	&plan.TrainingPlanPhaseWorkout{},
 	&link.StudentProfessional{},
 }
 

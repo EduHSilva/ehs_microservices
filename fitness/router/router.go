@@ -59,6 +59,7 @@ func initRoutes(router *gin.Engine) {
 	initWorkoutRoutes(router)
 	initDietRoutes(router)
 	initConfigRoutes(router)
+	initPlanRoutes(router)
 	initStudentRoutes(router)
 	initProfessionalRoutes(router)
 

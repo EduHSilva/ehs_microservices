@@ -130,6 +130,135 @@ definitions:
       message:
         type: string
     type: object
+  plan.PhaseRequest:
+    properties:
+      duration_weeks:
+        type: integer
+      load_adjustment_percent:
+        type: integer
+      notes:
+        type: string
+      type:
+        type: string
+      workout_ids:
+        items:
+          type: integer
+        type: array
+    type: object
+  plan.PhaseType:
+    enum:
+    - ADAPTATION
+    - PROGRESSION
+    - DELOAD
+    type: string
+    x-enum-varnames:
+    - PhaseAdaptation
+    - PhaseProgression
+    - PhaseDeload
+  plan.ResponsePhase:
+    properties:
+      duration_weeks:
+        type: integer
+      end_date:
+        type: string
+      id:
+        type: integer
+      load_adjustment_percent:
+        type: integer
+      notes:
+        type: string
+      position:
+        type: integer
+      start_date:
+        type: string
+      type:
+        $ref: '#/definitions/plan.PhaseType'
+      workouts:
+        items:
+          $ref: '#/definitions/plan.ResponsePhaseWorkout'
+        type: array
+    type: object
+  plan.ResponsePhaseWorkout:
+    properties:
+      dayOfWeek:
+        type: integer
+      id:
+        type: integer
+      name:
+        type: string
+    type: object
+  plan.ResponsePlan:
+    properties:
+      data:
+        $ref: '#/definitions/plan.ResponsePlanData'
+      message:
+        type: string
+    type: object
+  plan.ResponsePlanData:
+    properties:
+      author_id:
+        type: string
+      createAt:
+        type: string
+      current_week:
+        type: integer
+      duration_weeks:
+        type: integer
+      end_date:
+        type: string
+      ended_at:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      phases:
+        items:
+          $ref: '#/definitions/plan.ResponsePhase'
+        type: array
+      start_date:
+        type: string
+      status:
+        $ref: '#/definitions/plan.Status'
+      student_id:
+        type: string
+      updateAt:
+        type: string
+    type: object
+  plan.ResponsePlans:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/plan.ResponsePlanData'
+        type: array
+      message:
+        type: string
+    type: object
+  plan.SavePlanRequest:
+    properties:
+      duration_weeks:
+        type: integer
+      name:
+        type: string
+      phases:
+        items:
+          $ref: '#/definitions/plan.PhaseRequest'
+        type: array
+      start_date:
+        type: string
+      student_id:
+        type: string
+    type: object
+  plan.Status:
+    enum:
+    - DRAFT
+    - ACTIVE
+    - ENDED
+    type: string
+    x-enum-varnames:
+    - StatusDraft
+    - StatusActive
+    - StatusEnded
   professional.ProfessionalCard:
     properties:
       domains:
@@ -719,6 +848,239 @@ paths:
       summary: Lista as refeições
       tags:
       - Dieta
+  /plans:
+    get:
+      description: Lista vazia é devolvida como []. O plano ativo vem primeiro.
+      parameters:
+      - description: Aluno (ausente = o próprio usuário)
+        in: query
+        name: student_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/plan.ResponsePlans'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Lista os planos de treino
+      tags:
+      - Planos
+    post:
+      consumes:
+      - application/json
+      description: |-
+        O plano nasce como DRAFT; use POST /plans/{id}/activate para ativá-lo.
+        Quando student_id é enviado, o profissional precisa ter vínculo ativo no domínio personal.
+      parameters:
+      - description: Plano
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/plan.SavePlanRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/plan.ResponsePlan'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Cria um plano de treino
+      tags:
+      - Planos
+  /plans/{id}:
+    delete:
+      description: As fases e associações de treino do plano são removidas junto.
+      parameters:
+      - description: ID do plano
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Aluno (ausente = o próprio usuário)
+        in: query
+        name: student_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/plan.ResponsePlan'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Exclui um plano de treino
+      tags:
+      - Planos
+    get:
+      parameters:
+      - description: ID do plano
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Aluno (ausente = o próprio usuário)
+        in: query
+        name: student_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/plan.ResponsePlan'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Detalha um plano de treino
+      tags:
+      - Planos
+    put:
+      consumes:
+      - application/json
+      description: As fases são encadeadas e substituídas em bloco, como os exercícios
+        de um treino.
+      parameters:
+      - description: ID do plano
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Plano
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/plan.SavePlanRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/plan.ResponsePlan'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Atualiza um plano de treino
+      tags:
+      - Planos
+  /plans/{id}/activate:
+    post:
+      description: |-
+        Só existe um plano ACTIVE por aluno: o anterior passa a ENDED na mesma transação.
+        Ativar um plano já ativo é idempotente.
+      parameters:
+      - description: ID do plano
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Aluno (ausente = o próprio usuário)
+        in: query
+        name: student_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/plan.ResponsePlan'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Ativa um plano de treino
+      tags:
+      - Planos
   /professionals:
     get:
       description: Diretório público (autenticado) de personal trainers e nutricionistas

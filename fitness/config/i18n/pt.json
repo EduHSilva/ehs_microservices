@@ -19,5 +19,6 @@
   "invalidInvite": "Este convite não está mais válido",
   "inviteExpired": "Este convite expirou",
   "invalidExerciseName": "Informe o nome do exercício",
-  "invalidExerciseBodyPart": "Parte do corpo inválida"
+  "invalidExerciseBodyPart": "Parte do corpo inválida",
+  "planAlreadyActive": "Já existe um plano ativo para este aluno"
 }

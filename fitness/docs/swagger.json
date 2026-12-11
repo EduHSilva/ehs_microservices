@@ -516,6 +516,351 @@
                 }
             }
         },
+        "/plans": {
+            "get": {
+                "description": "Lista vazia é devolvida como []. O plano ativo vem primeiro.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Planos"
+                ],
+                "summary": "Lista os planos de treino",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Aluno (ausente = o próprio usuário)",
+                        "name": "student_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/plan.ResponsePlans"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "O plano nasce como DRAFT; use POST /plans/{id}/activate para ativá-lo.\nQuando student_id é enviado, o profissional precisa ter vínculo ativo no domínio personal.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Planos"
+                ],
+                "summary": "Cria um plano de treino",
+                "parameters": [
+                    {
+                        "description": "Plano",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/plan.SavePlanRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/plan.ResponsePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/plans/{id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Planos"
+                ],
+                "summary": "Detalha um plano de treino",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID do plano",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Aluno (ausente = o próprio usuário)",
+                        "name": "student_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/plan.ResponsePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "As fases são encadeadas e substituídas em bloco, como os exercícios de um treino.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Planos"
+                ],
+                "summary": "Atualiza um plano de treino",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID do plano",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Plano",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/plan.SavePlanRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/plan.ResponsePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "As fases e associações de treino do plano são removidas junto.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Planos"
+                ],
+                "summary": "Exclui um plano de treino",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID do plano",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Aluno (ausente = o próprio usuário)",
+                        "name": "student_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/plan.ResponsePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/plans/{id}/activate": {
+            "post": {
+                "description": "Só existe um plano ACTIVE por aluno: o anterior passa a ENDED na mesma transação.\nAtivar um plano já ativo é idempotente.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Planos"
+                ],
+                "summary": "Ativa um plano de treino",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID do plano",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Aluno (ausente = o próprio usuário)",
+                        "name": "student_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/plan.ResponsePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/professionals": {
             "get": {
                 "description": "Diretório público (autenticado) de personal trainers e nutricionistas ativos.",
@@ -1840,6 +2185,199 @@
                     "type": "string"
                 }
             }
+        },
+        "plan.PhaseRequest": {
+            "type": "object",
+            "properties": {
+                "duration_weeks": {
+                    "type": "integer"
+                },
+                "load_adjustment_percent": {
+                    "type": "integer"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "workout_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "plan.PhaseType": {
+            "type": "string",
+            "enum": [
+                "ADAPTATION",
+                "PROGRESSION",
+                "DELOAD"
+            ],
+            "x-enum-varnames": [
+                "PhaseAdaptation",
+                "PhaseProgression",
+                "PhaseDeload"
+            ]
+        },
+        "plan.ResponsePhase": {
+            "type": "object",
+            "properties": {
+                "duration_weeks": {
+                    "type": "integer"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "load_adjustment_percent": {
+                    "type": "integer"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "position": {
+                    "type": "integer"
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/plan.PhaseType"
+                },
+                "workouts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/plan.ResponsePhaseWorkout"
+                    }
+                }
+            }
+        },
+        "plan.ResponsePhaseWorkout": {
+            "type": "object",
+            "properties": {
+                "dayOfWeek": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "plan.ResponsePlan": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/plan.ResponsePlanData"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "plan.ResponsePlanData": {
+            "type": "object",
+            "properties": {
+                "author_id": {
+                    "type": "string"
+                },
+                "createAt": {
+                    "type": "string"
+                },
+                "current_week": {
+                    "type": "integer"
+                },
+                "duration_weeks": {
+                    "type": "integer"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "ended_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "phases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/plan.ResponsePhase"
+                    }
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/plan.Status"
+                },
+                "student_id": {
+                    "type": "string"
+                },
+                "updateAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "plan.ResponsePlans": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/plan.ResponsePlanData"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "plan.SavePlanRequest": {
+            "type": "object",
+            "properties": {
+                "duration_weeks": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "phases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/plan.PhaseRequest"
+                    }
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "student_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "plan.Status": {
+            "type": "string",
+            "enum": [
+                "DRAFT",
+                "ACTIVE",
+                "ENDED"
+            ],
+            "x-enum-varnames": [
+                "StatusDraft",
+                "StatusActive",
+                "StatusEnded"
+            ]
         },
         "professional.ProfessionalCard": {
             "type": "object",
