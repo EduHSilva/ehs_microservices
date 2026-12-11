@@ -8,7 +8,6 @@ DECLARE
     v_missing text;
     v_children text;
     v_covered text[] := ARRAY['exercises', 'exercise_workouts', 'foods', 'histories',
-    v_covered text[] := ARRAY['exercises', 'exercise_workouts', 'foods', 'histories',
                               'load_changes', 'meal_foods', 'meals', 'student_professionals',
                               'training_plan_phase_workouts', 'training_plan_phases',
                               'training_plans', 'user_configs', 'workout_logs', 'workouts'];
