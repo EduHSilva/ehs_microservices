@@ -13,7 +13,34 @@ func prepareOwnershipMigration(db *gorm.DB) error {
 	}); err != nil {
 		return err
 	}
-	return migrateOwnership(db, "meals", nil)
+	if err := migrateOwnership(db, "meals", nil); err != nil {
+		return err
+	}
+	return prepareWorkoutTechniqueMigration(db)
+}
+
+// prepareWorkoutTechniqueMigration adds the advanced-technique columns before
+// AutoMigrate. Existing exercises get technique = ” (normal sets) instead of
+// NULL, so the Go string fields can always be scanned.
+func prepareWorkoutTechniqueMigration(db *gorm.DB) error {
+	if !db.Migrator().HasTable("exercise_workouts") {
+		return nil
+	}
+
+	steps := []string{
+		`ALTER TABLE exercise_workouts ADD COLUMN IF NOT EXISTS technique varchar(20) NOT NULL DEFAULT ''`,
+		`ALTER TABLE exercise_workouts ADD COLUMN IF NOT EXISTS technique_sets integer NOT NULL DEFAULT 0`,
+		`ALTER TABLE exercise_workouts ADD COLUMN IF NOT EXISTS drop_percent integer NOT NULL DEFAULT 0`,
+		`ALTER TABLE exercise_workouts ADD COLUMN IF NOT EXISTS rest_pause_seconds integer NOT NULL DEFAULT 0`,
+		`ALTER TABLE exercise_workouts ADD COLUMN IF NOT EXISTS rest_pause_reps integer NOT NULL DEFAULT 0`,
+		`ALTER TABLE exercise_workouts ADD COLUMN IF NOT EXISTS technique_group integer NOT NULL DEFAULT 0`,
+	}
+	for _, step := range steps {
+		if err := db.Exec(step).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func migrateOwnership(db *gorm.DB, table string, extra []string) error {

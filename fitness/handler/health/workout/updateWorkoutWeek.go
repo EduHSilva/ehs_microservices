@@ -20,14 +20,17 @@ type ResponseWeekDay struct {
 	DayOfWeek uint   `json:"dayOfWeek"`
 	WorkoutID *uint  `json:"workoutId"`
 	Name      string `json:"name,omitempty"`
+	// Exercises carries the full prescription (including advanced techniques)
+	// of the scheduled workout; rest days omit it.
+	Exercises []ResponseDataExercise `json:"exercises,omitempty"`
 }
 
 var weekDays = [7]uint{1, 2, 3, 4, 5, 6, 7}
 
-func loadWeek(studentID string) ([]ResponseWeekDay, error) {
+func loadWeek(studentID string, locale any) ([]ResponseWeekDay, error) {
 	var workouts []workout.Workout
-	if err := db.Select("id", "name", "day_of_week").
-		Where("student_id = ? AND day_of_week > 0", studentID).
+	if err := preloadWorkoutExercises(db.Select("id", "name", "day_of_week").
+		Where("student_id = ? AND day_of_week > 0", studentID)).
 		Find(&workouts).Error; err != nil {
 		return nil, err
 	}
@@ -44,6 +47,7 @@ func loadWeek(studentID string) ([]ResponseWeekDay, error) {
 			id := work.ID
 			entry.WorkoutID = &id
 			entry.Name = work.Name
+			entry.Exercises = ConvertWorkoutToWorkoutResponse(&work, locale).Exercises
 		}
 		week = append(week, entry)
 	}
@@ -66,6 +70,7 @@ func loadWeek(studentID string) ([]ResponseWeekDay, error) {
 // @Router /workouts/week [get]
 func GetWorkoutWeekHandler(ctx *gin.Context) {
 	getI18n, _ := ctx.Get("i18n")
+	locale, _ := ctx.Get("locale")
 	localizer := getI18n.(*i18n.Localizer)
 
 	caller, exists := helper.GatewayCaller(ctx)
@@ -80,7 +85,7 @@ func GetWorkoutWeekHandler(ctx *gin.Context) {
 		return
 	}
 
-	week, err := loadWeek(studentID)
+	week, err := loadWeek(studentID, locale)
 	if err != nil {
 		logger.ErrF("error loading workout week: %s", err.Error())
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
@@ -116,6 +121,7 @@ func UpdateWorkoutWeekHandler(ctx *gin.Context) {
 	}
 
 	getI18n, _ := ctx.Get("i18n")
+	locale, _ := ctx.Get("locale")
 	localizer := getI18n.(*i18n.Localizer)
 	caller, exists := helper.GatewayCaller(ctx)
 	if !exists {
@@ -169,7 +175,7 @@ func UpdateWorkoutWeekHandler(ctx *gin.Context) {
 		return
 	}
 
-	week, err := loadWeek(studentID)
+	week, err := loadWeek(studentID, locale)
 	if err != nil {
 		logger.ErrF("error loading workout week: %s", err.Error())
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)

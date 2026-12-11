@@ -25,6 +25,14 @@ type ExerciseWorkoutRequest struct {
 	// DurationSeconds is used by time-based (cardio) exercises instead of sets/reps.
 	DurationSeconds uint   `json:"duration_seconds"`
 	Notes           string `json:"notes"`
+	// Advanced technique prescribed for this exercise (empty = normal sets).
+	Technique        string `json:"technique"`
+	TechniqueSets    int    `json:"technique_sets"`
+	DropPercent      int    `json:"drop_percent"`
+	RestPauseSeconds int    `json:"rest_pause_seconds"`
+	RestPauseReps    int    `json:"rest_pause_reps"`
+	// TechniqueGroup pairs the two exercises of a bi-set.
+	TechniqueGroup int `json:"technique_group"`
 }
 
 func (r CreateWorkoutRequest) Validate() error {
@@ -34,6 +42,9 @@ func (r CreateWorkoutRequest) Validate() error {
 	}
 	if len(r.Exercises) == 0 {
 		return helper.ErrParamIsRequired("exercises", "exercise")
+	}
+	if err := ValidateWorkoutTechniques(r.Exercises); err != nil {
+		return err
 	}
 
 	return nil
@@ -117,6 +128,9 @@ func (r UpdateWorkoutRequest) Validate() error {
 	}
 	if r.DayOfWeek != nil && *r.DayOfWeek > 7 {
 		return helper.ErrParamIsRequired("dayOfWeek", "value between 0 and 7")
+	}
+	if err := ValidateWorkoutTechniques(r.Exercises); err != nil {
+		return err
 	}
 	return nil
 }

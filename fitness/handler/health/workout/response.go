@@ -25,6 +25,13 @@ type ResponseDataExercise struct {
 	ImageUrl        string  `json:"image_url,omitempty"`
 	Notes           string  `json:"notes,omitempty"`
 	Custom          bool    `json:"custom,omitempty"`
+	// Advanced technique of this exercise in the workout (empty = normal sets).
+	Technique        string `json:"technique,omitempty"`
+	TechniqueSets    int    `json:"technique_sets,omitempty"`
+	DropPercent      int    `json:"drop_percent,omitempty"`
+	RestPauseSeconds int    `json:"rest_pause_seconds,omitempty"`
+	RestPauseReps    int    `json:"rest_pause_reps,omitempty"`
+	TechniqueGroup   int    `json:"technique_group,omitempty"`
 }
 
 type ResponseData struct {
@@ -56,19 +63,25 @@ func ConvertExerciseToResponse(exercise workout.ExerciseWorkout, locale any) Res
 	}
 
 	return ResponseDataExercise{
-		ID:              exercise.ExerciseID,
-		Name:            name,
-		BodyPart:        exercise.Exercise.BodyPart,
-		Target:          exercise.Exercise.Target,
-		Instructions:    instructions,
-		Load:            exercise.Load,
-		Series:          exercise.Series,
-		RestSeconds:     exercise.RestSeconds,
-		Repetitions:     exercise.Repetitions,
-		DurationSeconds: exercise.DurationSeconds,
-		ImageUrl:        resolveExerciseImage(&exercise.Exercise),
-		Notes:           exercise.Notes,
-		Custom:          exercise.Exercise.AuthorID != "",
+		ID:               exercise.ExerciseID,
+		Name:             name,
+		BodyPart:         exercise.Exercise.BodyPart,
+		Target:           exercise.Exercise.Target,
+		Instructions:     instructions,
+		Load:             exercise.Load,
+		Series:           exercise.Series,
+		RestSeconds:      exercise.RestSeconds,
+		Repetitions:      exercise.Repetitions,
+		DurationSeconds:  exercise.DurationSeconds,
+		ImageUrl:         resolveExerciseImage(&exercise.Exercise),
+		Notes:            exercise.Notes,
+		Custom:           exercise.Exercise.AuthorID != "",
+		Technique:        exercise.Technique,
+		TechniqueSets:    exercise.TechniqueSets,
+		DropPercent:      exercise.DropPercent,
+		RestPauseSeconds: exercise.RestPauseSeconds,
+		RestPauseReps:    exercise.RestPauseReps,
+		TechniqueGroup:   exercise.TechniqueGroup,
 	}
 }
 

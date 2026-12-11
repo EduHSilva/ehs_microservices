@@ -78,17 +78,7 @@ func CreateWorkoutHandler(ctx *gin.Context) {
 	}
 
 	for i, e := range request.Exercises {
-		work.Exercises = append(work.Exercises, workout.ExerciseWorkout{
-			ExerciseID:      e.ExerciseID,
-			WorkoutID:       e.WorkoutID,
-			Series:          e.Series,
-			Load:            e.Load,
-			RestSeconds:     e.RestSeconds,
-			Repetitions:     e.Repetitions,
-			DurationSeconds: e.DurationSeconds,
-			Notes:           e.Notes,
-			Position:        i + 1,
-		})
+		work.Exercises = append(work.Exercises, buildExerciseWorkout(e, 0, i+1))
 	}
 
 	err := db.Transaction(func(tx *gorm.DB) error {
