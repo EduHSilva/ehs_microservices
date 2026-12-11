@@ -104,3 +104,53 @@ func ConvertWorkoutToWorkoutResponse(workout *workout.Workout, locale any) Respo
 		Exercises: exercisesResponse,
 	}
 }
+
+// WorkoutLogResponse is the daily workout record exposed to the clients.
+type WorkoutLogResponse struct {
+	ID            uint    `json:"id"`
+	EventDate     string  `json:"eventDate"`
+	WorkoutID     uint    `json:"workout_id"`
+	WorkoutName   string  `json:"workout_name"`
+	CompletedAt   *string `json:"completed_at"`
+	CardioMinutes float64 `json:"cardio_minutes"`
+	Notes         string  `json:"notes"`
+}
+
+func ConvertWorkoutLogToResponse(entry *workout.WorkoutLog) WorkoutLogResponse {
+	var completedAt *string
+	if entry.CompletedAt != nil {
+		formatted := entry.CompletedAt.UTC().Format(time.RFC3339)
+		completedAt = &formatted
+	}
+	return WorkoutLogResponse{
+		ID:            entry.ID,
+		EventDate:     time.Time(entry.EventDate).Format(logDateLayout),
+		WorkoutID:     entry.WorkoutID,
+		WorkoutName:   entry.WorkoutName,
+		CompletedAt:   completedAt,
+		CardioMinutes: entry.CardioMinutes,
+		Notes:         entry.Notes,
+	}
+}
+
+// LoadChangeResponse reports the registered change. Created is false when the
+// value matched the last known load and no row was appended.
+type LoadChangeResponse struct {
+	ID         uint    `json:"id"`
+	Created    bool    `json:"created"`
+	EventDate  string  `json:"eventDate"`
+	WorkoutID  uint    `json:"workout_id"`
+	ExerciseID uint    `json:"exercise_id"`
+	Load       float64 `json:"load"`
+}
+
+func ConvertLoadChangeToResponse(change *workout.LoadChange, created bool) LoadChangeResponse {
+	return LoadChangeResponse{
+		ID:         change.ID,
+		Created:    created,
+		EventDate:  time.Time(change.EventDate).Format(logDateLayout),
+		WorkoutID:  change.WorkoutID,
+		ExerciseID: change.ExerciseID,
+		Load:       change.Load,
+	}
+}

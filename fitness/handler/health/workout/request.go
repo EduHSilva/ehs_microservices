@@ -134,3 +134,58 @@ func (r UpdateWorkoutRequest) Validate() error {
 	}
 	return nil
 }
+
+// UpsertWorkoutLogRequest records the workout completed on a day. The pair
+// student + date is unique, so sending the same completion again updates the
+// same row instead of creating a new one.
+type UpsertWorkoutLogRequest struct {
+	WorkoutID uint `json:"workout_id"`
+	// Date is the local day of the execution (YYYY-MM-DD); empty means today.
+	Date          string   `json:"date"`
+	CardioMinutes *float64 `json:"cardio_minutes"`
+	Notes         *string  `json:"notes"`
+	// StudentID is accepted only to reject writes for another student.
+	StudentID string `json:"student_id"`
+}
+
+func (r UpsertWorkoutLogRequest) Validate() error {
+	if r.WorkoutID == 0 {
+		return helper.ErrParamIsRequired("workout_id", "integer")
+	}
+	if r.CardioMinutes != nil && (*r.CardioMinutes < 0 || *r.CardioMinutes > 1440) {
+		return helper.ErrParamIsRequired("cardio_minutes", "value between 0 and 1440")
+	}
+	if r.Notes != nil && len([]rune(*r.Notes)) > 500 {
+		return helper.ErrParamIsRequired("notes", "text up to 500 characters")
+	}
+	return nil
+}
+
+// CreateLoadChangeRequest appends a load change for one exercise of a workout.
+// It is recorded only when the value differs from the last known load.
+type CreateLoadChangeRequest struct {
+	WorkoutID  uint `json:"workout_id"`
+	ExerciseID uint `json:"exercise_id"`
+	// Load is the effective load after the adjustment (0 = no load).
+	Load *float64 `json:"load"`
+	// Date is the local day of the adjustment (YYYY-MM-DD); empty means today.
+	Date string `json:"date"`
+	// StudentID is accepted only to reject writes for another student.
+	StudentID string `json:"student_id"`
+}
+
+func (r CreateLoadChangeRequest) Validate() error {
+	if r.WorkoutID == 0 {
+		return helper.ErrParamIsRequired("workout_id", "integer")
+	}
+	if r.ExerciseID == 0 {
+		return helper.ErrParamIsRequired("exercise_id", "integer")
+	}
+	if r.Load == nil {
+		return helper.ErrParamIsRequired("load", "value between 0 and 1000")
+	}
+	if *r.Load < 0 || *r.Load > 1000 {
+		return helper.ErrParamIsRequired("load", "value between 0 and 1000")
+	}
+	return nil
+}

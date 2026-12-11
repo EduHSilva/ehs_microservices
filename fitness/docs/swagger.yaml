@@ -356,6 +356,23 @@ definitions:
       name:
         type: string
     type: object
+  workout.CreateLoadChangeRequest:
+    properties:
+      date:
+        description: Date is the local day of the adjustment (YYYY-MM-DD); empty means
+          today.
+        type: string
+      exercise_id:
+        type: integer
+      load:
+        description: Load is the effective load after the adjustment (0 = no load).
+        type: number
+      student_id:
+        description: StudentID is accepted only to reject writes for another student.
+        type: string
+      workout_id:
+        type: integer
+    type: object
   workout.CreateWorkoutRequest:
     properties:
       exercises:
@@ -491,6 +508,22 @@ definitions:
         type: array
       student_id:
         type: string
+    type: object
+  workout.UpsertWorkoutLogRequest:
+    properties:
+      cardio_minutes:
+        type: number
+      date:
+        description: Date is the local day of the execution (YYYY-MM-DD); empty means
+          today.
+        type: string
+      notes:
+        type: string
+      student_id:
+        description: StudentID is accepted only to reject writes for another student.
+        type: string
+      workout_id:
+        type: integer
     type: object
   workout.WorkoutWeekDayRequest:
     properties:
@@ -1730,6 +1763,225 @@ paths:
       summary: Atualiza a carga de um exercício do treino
       tags:
       - Treinos
+  /workout/log:
+    get:
+      description: Sem date devolve hoje (404 quando não há registro). Com student_id,
+        exige vínculo ativo (leitura).
+      parameters:
+      - description: Dia (YYYY-MM-DD; ausente = hoje)
+        in: query
+        name: date
+        type: string
+      - description: Aluno (ausente = o próprio usuário)
+        in: query
+        name: student_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Lê o treino do dia
+      tags:
+      - Registro de treino
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Um registro por aluno e dia; repetir a conclusão atualiza a mesma linha.
+        O aluno grava sempre os próprios registros (inclusive com profissional ativo); ninguém grava por outro aluno.
+      parameters:
+      - description: Treino do dia
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/workout.UpsertWorkoutLogRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Registra o treino do dia (upsert)
+      tags:
+      - Registro de treino
+  /workout/log/load:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Só cria linha quando a carga difere do último valor conhecido (mudança anterior ou carga do plano).
+        O aluno grava sempre os próprios registros; ninguém grava por outro aluno.
+      parameters:
+      - description: Mudança de carga
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/workout.CreateLoadChangeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Registra mudança de carga (somente quando muda)
+      tags:
+      - Registro de treino
+  /workout/log/loads:
+    get:
+      description: |-
+        Intervalo inclusivo (YYYY-MM-DD, máximo 366 dias), ordenado por data; lista vazia volta como [].
+        Com student_id, exige vínculo ativo (leitura).
+      parameters:
+      - description: Início do intervalo (YYYY-MM-DD)
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: Fim do intervalo (YYYY-MM-DD)
+        in: query
+        name: to
+        required: true
+        type: string
+      - description: Filtra por treino
+        in: query
+        name: workout_id
+        type: string
+      - description: Aluno (ausente = o próprio usuário)
+        in: query
+        name: student_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Lista as mudanças de carga
+      tags:
+      - Registro de treino
+  /workout/logs:
+    get:
+      description: |-
+        Intervalo inclusivo (YYYY-MM-DD, máximo 366 dias), ordenado por data; lista vazia volta como [].
+        Com student_id, exige vínculo ativo (leitura).
+      parameters:
+      - description: Início do intervalo (YYYY-MM-DD)
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: Fim do intervalo (YYYY-MM-DD)
+        in: query
+        name: to
+        required: true
+        type: string
+      - description: Aluno (ausente = o próprio usuário)
+        in: query
+        name: student_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Lista os treinos do intervalo
+      tags:
+      - Registro de treino
   /workouts:
     get:
       description: Lista vazia é devolvida como [] e não como null.

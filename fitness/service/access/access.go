@@ -74,6 +74,18 @@ func AnyDomainTarget(caller helper.Caller, requested string) (string, *Denied) {
 	return studentID, nil
 }
 
+// OwnTarget resolves the student whose activity records (daily workout log and
+// load changes) the caller may write. Activity data belongs to the student who
+// performed it: the student always writes their own records, even with an
+// active professional, and nobody writes on behalf of another student.
+func OwnTarget(caller helper.Caller, requested string) (string, *Denied) {
+	requested = strings.TrimSpace(requested)
+	if requested == "" || requested == caller.ID {
+		return caller.ID, nil
+	}
+	return "", &Denied{Status: http.StatusForbidden}
+}
+
 // WriteTarget resolves the student whose plan the caller may change.
 func WriteTarget(caller helper.Caller, requested string, domain link.Domain) (string, *Denied) {
 	studentID := targetOf(caller, requested)

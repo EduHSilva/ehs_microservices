@@ -1837,6 +1837,321 @@
                 }
             }
         },
+        "/workout/log": {
+            "get": {
+                "description": "Sem date devolve hoje (404 quando não há registro). Com student_id, exige vínculo ativo (leitura).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registro de treino"
+                ],
+                "summary": "Lê o treino do dia",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Dia (YYYY-MM-DD; ausente = hoje)",
+                        "name": "date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Aluno (ausente = o próprio usuário)",
+                        "name": "student_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Um registro por aluno e dia; repetir a conclusão atualiza a mesma linha.\nO aluno grava sempre os próprios registros (inclusive com profissional ativo); ninguém grava por outro aluno.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registro de treino"
+                ],
+                "summary": "Registra o treino do dia (upsert)",
+                "parameters": [
+                    {
+                        "description": "Treino do dia",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/workout.UpsertWorkoutLogRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/workout/log/load": {
+            "post": {
+                "description": "Só cria linha quando a carga difere do último valor conhecido (mudança anterior ou carga do plano).\nO aluno grava sempre os próprios registros; ninguém grava por outro aluno.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registro de treino"
+                ],
+                "summary": "Registra mudança de carga (somente quando muda)",
+                "parameters": [
+                    {
+                        "description": "Mudança de carga",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/workout.CreateLoadChangeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/workout/log/loads": {
+            "get": {
+                "description": "Intervalo inclusivo (YYYY-MM-DD, máximo 366 dias), ordenado por data; lista vazia volta como [].\nCom student_id, exige vínculo ativo (leitura).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registro de treino"
+                ],
+                "summary": "Lista as mudanças de carga",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Início do intervalo (YYYY-MM-DD)",
+                        "name": "from",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Fim do intervalo (YYYY-MM-DD)",
+                        "name": "to",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filtra por treino",
+                        "name": "workout_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Aluno (ausente = o próprio usuário)",
+                        "name": "student_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/workout/logs": {
+            "get": {
+                "description": "Intervalo inclusivo (YYYY-MM-DD, máximo 366 dias), ordenado por data; lista vazia volta como [].\nCom student_id, exige vínculo ativo (leitura).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registro de treino"
+                ],
+                "summary": "Lista os treinos do intervalo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Início do intervalo (YYYY-MM-DD)",
+                        "name": "from",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Fim do intervalo (YYYY-MM-DD)",
+                        "name": "to",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Aluno (ausente = o próprio usuário)",
+                        "name": "student_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/helper.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/workouts": {
             "get": {
                 "description": "Lista vazia é devolvida como [] e não como null.",
@@ -2529,6 +2844,29 @@
                 }
             }
         },
+        "workout.CreateLoadChangeRequest": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Date is the local day of the adjustment (YYYY-MM-DD); empty means today.",
+                    "type": "string"
+                },
+                "exercise_id": {
+                    "type": "integer"
+                },
+                "load": {
+                    "description": "Load is the effective load after the adjustment (0 = no load).",
+                    "type": "number"
+                },
+                "student_id": {
+                    "description": "StudentID is accepted only to reject writes for another student.",
+                    "type": "string"
+                },
+                "workout_id": {
+                    "type": "integer"
+                }
+            }
+        },
         "workout.CreateWorkoutRequest": {
             "type": "object",
             "properties": {
@@ -2727,6 +3065,28 @@
                 },
                 "student_id": {
                     "type": "string"
+                }
+            }
+        },
+        "workout.UpsertWorkoutLogRequest": {
+            "type": "object",
+            "properties": {
+                "cardio_minutes": {
+                    "type": "number"
+                },
+                "date": {
+                    "description": "Date is the local day of the execution (YYYY-MM-DD); empty means today.",
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "student_id": {
+                    "description": "StudentID is accepted only to reject writes for another student.",
+                    "type": "string"
+                },
+                "workout_id": {
+                    "type": "integer"
                 }
             }
         },
