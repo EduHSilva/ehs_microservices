@@ -23,6 +23,8 @@ var domainModels = []interface{}{
 	&workout.Exercise{},
 	&workout.Workout{},
 	&workout.ExerciseWorkout{},
+	&workout.WorkoutLog{},
+	&workout.LoadChange{},
 	&diet.Meal{},
 	&diet.Food{},
 	&diet.MealFood{},

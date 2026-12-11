@@ -8,8 +8,8 @@ DECLARE
     v_missing text;
     v_children text;
     v_covered text[] := ARRAY['exercises', 'exercise_workouts', 'foods', 'histories',
-                              'meal_foods', 'meals', 'student_professionals', 'user_configs',
-                              'workouts'];
+                              'load_changes', 'meal_foods', 'meals', 'student_professionals',
+                              'user_configs', 'workout_logs', 'workouts'];
 BEGIN
     IF p_user_id IS NULL THEN
         RAISE EXCEPTION 'lgpd_purge_user: p_user_id é obrigatório';
@@ -86,6 +86,16 @@ BEGIN
     DELETE FROM histories WHERE user_id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES ('histories', v_count);
+
+    DELETE FROM load_changes
+     WHERE student_id = p_user_id OR author_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('load_changes', v_count);
+
+    DELETE FROM workout_logs
+     WHERE student_id = p_user_id OR author_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('workout_logs', v_count);
 
     DELETE FROM student_professionals
      WHERE student_id = p_user_id
