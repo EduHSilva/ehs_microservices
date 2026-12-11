@@ -6,6 +6,7 @@ import (
 
 	"health/helper"
 	"health/schemas/link"
+	planSchema "health/schemas/plan"
 	"health/schemas/workout"
 	"health/service/access"
 
@@ -62,7 +63,16 @@ func DeleteWorkoutHandler(ctx *gin.Context) {
 		return
 	}
 
-	if err := db.Delete(&work).Error; err != nil {
+	// Plan phases may link this workout; drop the links so the plan timeline
+	// never points to a deleted workout.
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Unscoped().Where("workout_id = ?", work.ID).
+			Delete(&planSchema.TrainingPlanPhaseWorkout{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(work).Error
+	})
+	if err != nil {
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
 		return
 	}

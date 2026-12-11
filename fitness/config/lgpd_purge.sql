@@ -8,8 +8,9 @@ DECLARE
     v_missing text;
     v_children text;
     v_covered text[] := ARRAY['exercises', 'exercise_workouts', 'foods', 'histories',
-                              'meal_foods', 'meals', 'student_professionals', 'user_configs',
-                              'workouts'];
+                              'meal_foods', 'meals', 'student_professionals',
+                              'training_plan_phase_workouts', 'training_plan_phases',
+                              'training_plans', 'user_configs', 'workouts'];
 BEGIN
     IF p_user_id IS NULL THEN
         RAISE EXCEPTION 'lgpd_purge_user: p_user_id é obrigatório';
@@ -52,6 +53,34 @@ BEGIN
         excluidos bigint NOT NULL
     ) ON COMMIT DROP;
     TRUNCATE _lgpd_purge_counts;
+
+    DELETE FROM training_plan_phase_workouts
+     WHERE phase_id IN (
+         SELECT p.id FROM training_plan_phases p
+          WHERE p.plan_id IN (
+              SELECT id FROM training_plans
+               WHERE student_id = p_user_id OR author_id = p_user_id
+          )
+     )
+        OR workout_id IN (
+         SELECT id FROM workouts
+          WHERE student_id = p_user_id OR author_id = p_user_id
+     );
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('training_plan_phase_workouts', v_count);
+
+    DELETE FROM training_plan_phases
+     WHERE plan_id IN (
+         SELECT id FROM training_plans
+          WHERE student_id = p_user_id OR author_id = p_user_id
+     );
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('training_plan_phases', v_count);
+
+    DELETE FROM training_plans
+     WHERE student_id = p_user_id OR author_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('training_plans', v_count);
 
     DELETE FROM exercise_workouts
      WHERE workout_id IN (

@@ -108,11 +108,11 @@
   `findByIdAndUserId`; no `finances` as entidades têm `owner_id`/`user_id` nas queries;
   em `study`/`tasks` as queries são sempre por usuário do token (no `tasks`, também pela
   aplicação de origem).
-- No `fitness`, o plano (treino, agenda e refeição) pertence ao **aluno** (`student_id`).
-  O usuário do token é o próprio aluno ou um profissional com vínculo ativo; consultas
-  usam o aluno-alvo validado, nunca um id arbitrário do payload. Escrita exige role do
-  domínio + vínculo; aluno com profissional ativo no domínio é somente leitura. Config e
-  acompanhamento diário são privados do aluno.
+- No `fitness`, o plano (treino, agenda, plano de periodização e refeição) pertence ao
+  **aluno** (`student_id`). O usuário do token é o próprio aluno ou um profissional com
+  vínculo ativo; consultas usam o aluno-alvo validado, nunca um id arbitrário do payload.
+  Escrita exige role do domínio + vínculo; aluno com profissional ativo no domínio é
+  somente leitura. Config e acompanhamento diário são privados do aluno.
 - `@Filter` **não** vale para `findById`: leituras por id sempre usam variante por usuário.
 - Bulk updates precisam repetir o filtro do dono (`AND user_id = :userId`; no `fitness`,
   `AND student_id = :studentId`).
