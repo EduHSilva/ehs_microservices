@@ -66,14 +66,8 @@ func InitDatabase() (*gorm.DB, error) {
 		return nil, err
 	}
 
-	if err := prepareOwnershipMigration(db); err != nil {
+	if err := runMigrations(db); err != nil {
 		return nil, err
-	}
-
-	for _, table := range domainModels {
-		if err := db.AutoMigrate(table); err != nil {
-			return nil, err
-		}
 	}
 
 	if err := installLgpdPurge(db); err != nil {

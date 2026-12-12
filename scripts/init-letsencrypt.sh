@@ -118,7 +118,9 @@ dc -f "$COMPOSE_FILE" run --rm -T --no-deps --entrypoint sh certbot -c "
 "
 ready=0
 for _ in $(seq 1 15); do
-  if [ "$(dc -f "$COMPOSE_FILE" exec -T nginx wget -q -O - http://127.0.0.1/.well-known/acme-challenge/ping 2>/dev/null || true)" = "ok" ]; then
+if [ "$(dc -f "$COMPOSE_FILE" exec -T nginx wget -q -O - \
+  --header="Host: ${DOMAIN}" \
+  http://127.0.0.1/.well-known/acme-challenge/ping 2>/dev/null || true)" = "ok" ]; then
     ready=1
     break
   fi

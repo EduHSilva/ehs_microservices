@@ -14,7 +14,7 @@ import com.edu.silva.users.infra.exceptions.CustomExceptions;
 import com.edu.silva.users.infra.exceptions.GlobalExceptionsHandler;
 import com.edu.silva.users.infra.security.TokenService;
 import com.edu.silva.users.services.UserService;
-import org.apache.commons.lang.RandomStringUtils;
+import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

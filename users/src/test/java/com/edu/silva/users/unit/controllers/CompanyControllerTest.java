@@ -4,7 +4,7 @@ import com.edu.silva.users.controllers.CompanyController;
 import com.edu.silva.users.domain.dtos.requests.UpdateCompanyRequestDTO;
 import com.edu.silva.users.domain.dtos.responses.CompanyResponseDTO;
 import com.edu.silva.users.services.CompanyService;
-import org.apache.commons.lang.RandomStringUtils;
+import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
