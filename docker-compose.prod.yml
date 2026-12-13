@@ -391,6 +391,9 @@ services:
 
       TASKS_SERVICE_URL: http://tasks:8686
       SERVER_URL: ${SERVER_URL:?SERVER_URL obrigatória}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-openai/gpt-oss-120b}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:9191/actuator/health"]
       interval: 20s

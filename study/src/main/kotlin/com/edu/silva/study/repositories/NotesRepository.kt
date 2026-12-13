@@ -10,4 +10,6 @@ interface NotesRepository : JpaRepository<Notes, UUID> {
     fun findByIdAndUserId(id: UUID, userId: UUID): java.util.Optional<Notes>
     fun findAllByUserId(userId: UUID, pageable: Pageable): Page<Notes>
     fun findTop5ByUserIdOrderByCreatedDateDesc(userId: UUID): List<Notes>
+    fun findAllByUserIdAndIdIn(userId: UUID, ids: Collection<UUID>): List<Notes>
+    fun findAllByUserIdAndFolderIdIn(userId: UUID, folderIds: Collection<UUID>): List<Notes>
 }
