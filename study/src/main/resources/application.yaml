@@ -15,6 +15,10 @@ spring:
     enabled: ${SPRING_FLYWAY_ENABLED:true}
     locations: classpath:db/migration
     baseline-on-migrate: false
+  servlet:
+    multipart:
+      max-file-size: ${REVIEW_MAX_FILE_SIZE:20MB}
+      max-request-size: ${REVIEW_MAX_REQUEST_SIZE:25MB}
 eureka:
   client:
     fetch-registry: true

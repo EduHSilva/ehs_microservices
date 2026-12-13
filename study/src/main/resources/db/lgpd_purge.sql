@@ -7,7 +7,8 @@ DECLARE
     v_count bigint;
     v_missing text;
     v_children text;
-    v_covered text[] := ARRAY['folders', 'notes', 'projects', 'project_stages', 'project_versions', 'focus_sessions'];
+    v_covered text[] := ARRAY['folders', 'notes', 'projects', 'project_stages', 'project_versions', 'focus_sessions',
+                              'flashcard_decks', 'flashcards'];
 BEGIN
     IF p_user_id IS NULL THEN
         RAISE EXCEPTION 'lgpd_purge_user: p_user_id é obrigatório';
@@ -80,6 +81,16 @@ BEGIN
     DELETE FROM focus_sessions WHERE user_id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES ('focus_sessions', v_count);
+
+    DELETE FROM flashcards
+     WHERE user_id = p_user_id
+        OR deck_id IN (SELECT id FROM flashcard_decks WHERE user_id = p_user_id);
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('flashcards', v_count);
+
+    DELETE FROM flashcard_decks WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('flashcard_decks', v_count);
 
     RETURN QUERY SELECT c.tabela, c.excluidos FROM _lgpd_purge_counts c ORDER BY c.tabela;
 END;
