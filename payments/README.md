@@ -55,10 +55,10 @@ Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exi
 - Segredos, tokens, URLs de pagamento e valores não são registrados em log nem expostos em OpenAPI/erros.
 - O webhook é o único caminho público do serviço no gateway (quando roteado para `payments`); o gateway remove headers de identidade forjados e continua bloqueando `/internal/**`.
 - O webhook rejeita payload sem assinatura válida e é idempotente por `event_id`.
+- LGPD: a função `lgpd_purge_user` do banco `payments` apaga `payment_links` do titular por `user_id` (metadados do cliente incluídos) e é instalada no boot; `payment_webhook_events` não tem dados pessoais.
 
 ## Limitações conhecidas
 
-- A tabela `payment_links` guarda `user_id` e e-mail/nome do cliente para vínculo com o orçamento; ainda **não** há cobertura do `payments` na purga LGPD (`scripts/purge-user/README.md`) — pendência registrada no `TODO.md`.
 - Links `ACTIVE` antigos não expiram automaticamente; a desativação no Stripe ocorre apenas em best-effort quando um novo link é gerado para o mesmo orçamento.
 - Não há cobrança recorrente, assinaturas, estorno ou conciliação de repasses; o escopo é link de pagamento avulso em BRL.
 - Em produção é necessário cadastrar a URL pública `https://<domínio>/payments/webhooks/stripe` no painel do Stripe e configurar as chaves live/segredo do webhook.
