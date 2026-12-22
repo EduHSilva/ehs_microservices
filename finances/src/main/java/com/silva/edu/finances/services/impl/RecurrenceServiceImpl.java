@@ -243,6 +243,7 @@ public class RecurrenceServiceImpl implements RecurrenceService {
 
     /** Cartão precisa ser da mesma conta e, no v1, só faz sentido em despesa. */
     private CreditCard resolveCard(UUID creditCardId, String accountId, boolean income) {
+        if (creditCardId == null) return null;
         if (income) throw new IllegalArgumentException("Card recurrences must be expenses");
         CreditCard card = creditCardRepository.findById(creditCardId)
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(CreditCard.class.getSimpleName(), creditCardId));
