@@ -41,7 +41,10 @@ class DocumentTextExtractor {
         val (bytes, contentType, path) = fetch(uri)
         return when {
             contentType.contains("application/pdf") -> extractPdf(bytes)
-            contentType.contains("wordprocessingml") || contentType.contains("msword") -> extractDocx(bytes)
+            contentType.contains("msword") -> throw InvalidRequestException(
+                "Formato .doc antigo não suportado. Salve o arquivo como .docx ou PDF e envie novamente."
+            )
+            contentType.contains("wordprocessingml") -> extractDocx(bytes)
             contentType.contains("text/html") -> htmlToText(String(bytes, Charsets.UTF_8))
             contentType.startsWith("text/") -> String(bytes, Charsets.UTF_8)
             else -> extract(path, bytes)
@@ -112,13 +115,27 @@ class DocumentTextExtractor {
         } catch (ex: Exception) {
             throw InvalidRequestException("Não foi possível resolver o endereço do link.")
         }
-        val internal = addresses.any {
-            it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress ||
-                it.isSiteLocalAddress || it.isMulticastAddress
-        }
+        val internal = addresses.any { isInternalAddress(it) }
         if (internal) {
             throw InvalidRequestException("O link aponta para um endereço interno e não pode ser analisado.")
         }
+    }
+
+    private fun isInternalAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
+            address.isSiteLocalAddress || address.isMulticastAddress
+        ) return true
+        val bytes = address.address
+        if (bytes.size == 4) {
+            val first = bytes[0].toInt() and 0xFF
+            val second = bytes[1].toInt() and 0xFF
+            if (first == 0) return true
+            if (first == 100 && second in 64..127) return true
+        } else if (bytes.size == 16) {
+            val first = bytes[0].toInt() and 0xFF
+            if ((first and 0xFE) == 0xFC) return true
+        }
+        return false
     }
 
     private fun extractByContent(bytes: ByteArray): String {

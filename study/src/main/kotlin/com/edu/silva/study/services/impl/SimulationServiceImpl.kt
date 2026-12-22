@@ -131,10 +131,17 @@ $context
         val prompt = q.path("prompt").asText("").trim()
         val optionsNode = q.path("options")
         if (prompt.isBlank() || !optionsNode.isArray) return null
-        val options = optionsNode.map { it.asText("") }.filter { it.isNotBlank() }
-        if (options.size < 2) return null
-        val correct = q.path("correctIndex").asInt(-1)
-        if (correct !in options.indices) return null
+        val originalOptions = optionsNode.map { it.asText("") }
+        val configuredCorrect = q.path("correctIndex").asInt(-1)
+        val options = mutableListOf<String>()
+        var correct = -1
+        originalOptions.forEachIndexed { index, option ->
+            if (option.isNotBlank()) {
+                if (index == configuredCorrect) correct = options.size
+                options.add(option)
+            }
+        }
+        if (options.size < 2 || correct !in options.indices) return null
         val explanation = q.path("explanation").asText("").trim().ifBlank { null }
         val source = q.path("sourceNoteTitle").asText("").trim().ifBlank { null }
         return SimulationQuestionDTO(

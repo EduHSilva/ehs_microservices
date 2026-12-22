@@ -8,7 +8,6 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.springframework.beans.BeanUtils;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -35,15 +34,29 @@ public class BudgetResponseDTO {
     private double total;
 
     public BudgetResponseDTO(Budget budget) {
-        BeanUtils.copyProperties(budget, this);
+        this.id = budget.getId();
+        this.title = budget.getTitle();
+        this.description = budget.getDescription();
+        this.terms = budget.getTerms();
+        this.status = budget.getStatus();
+        this.observations = budget.getObservations();
+        this.validate = budget.getValidate();
+        this.createdDate = budget.getCreatedDate();
+        this.approvalToken = budget.getApprovalToken();
 
-        this.clientName = budget.getClient().getName();
-        this.client = budget.getClient().getId().toString();
+        if (budget.getClient() != null) {
+            this.clientName = budget.getClient().getName();
+            this.client = budget.getClient().getId() == null ? null : budget.getClient().getId().toString();
+        }
 
-        for (Item item : budget.getItems()) {
-            ItemDTO iDTO = new ItemDTO(item);
-            this.items.add(iDTO);
-            this.total += iDTO.getSubTotal();
+        this.items = new ArrayList<>();
+        this.total = 0;
+        if (budget.getItems() != null) {
+            for (Item item : budget.getItems()) {
+                ItemDTO iDTO = new ItemDTO(item);
+                this.items.add(iDTO);
+                this.total += iDTO.getSubTotal();
+            }
         }
     }
 }

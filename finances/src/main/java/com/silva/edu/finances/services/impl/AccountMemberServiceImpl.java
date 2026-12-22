@@ -175,8 +175,10 @@ public class AccountMemberServiceImpl implements AccountMemberService {
             throw new CustomExceptions.ConflictException("You already have access to this account");
 
         Optional<UsersServiceClient.Profile> profile = users.findById(caller);
+        if (profile.isEmpty() && member.getUserId() == null)
+            throw new CustomExceptions.ForbiddenException("Could not verify the invitation e-mail");
         profile.map(UsersServiceClient.Profile::email)
-                .filter(email -> !normalizeEmail(email).equals(member.getEmail()))
+                .filter(email -> email == null || !normalizeEmail(email).equals(member.getEmail()))
                 .ifPresent(email -> {
                     throw new CustomExceptions.ForbiddenException("This invitation was sent to another e-mail");
                 });

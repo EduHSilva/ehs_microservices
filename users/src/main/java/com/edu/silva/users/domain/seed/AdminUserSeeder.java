@@ -9,9 +9,7 @@ import com.edu.silva.users.repositories.CompanyRepository;
 import com.edu.silva.users.repositories.UserRepository;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
-import org.apache.catalina.UserDatabase;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -33,8 +31,7 @@ public class AdminUserSeeder {
 
     @PostConstruct
     public void seed() {
-        UserDetails details = userRepository.findByEmail(email);
-        if (details != null) {
+        if (userRepository.findAnyByEmail(email).isPresent()) {
             return;
         }
 

@@ -7,6 +7,7 @@ import com.edu.silva.study.domain.dto.responses.FlashcardDeckResponseDTO
 import com.edu.silva.study.domain.dto.responses.FlashcardResponseDTO
 import com.edu.silva.study.domain.entities.Flashcard
 import com.edu.silva.study.domain.entities.FlashcardDeck
+import com.edu.silva.study.infra.config.RequestTimeZone
 import com.edu.silva.study.infra.config.UserContext
 import com.edu.silva.study.infra.exceptions.EntityNotFoundException
 import com.edu.silva.study.infra.exceptions.InvalidRequestException
@@ -18,7 +19,6 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.util.Calendar
 import java.util.Date
 import java.util.UUID
 import kotlin.math.max
@@ -155,10 +155,9 @@ class FlashcardServiceImpl(
     }
 
     private fun plusDays(date: Date, days: Int): Date {
-        val cal = Calendar.getInstance()
-        cal.time = date
-        cal.add(Calendar.DAY_OF_YEAR, days)
-        return cal.time
+        val zone = RequestTimeZone.get()
+        val day = date.toInstant().atZone(zone).toLocalDate().plusDays(days.toLong())
+        return Date.from(day.atStartOfDay(zone).toInstant())
     }
 
     private fun FlashcardDeck.toResponse(dueCount: Long): FlashcardDeckResponseDTO {

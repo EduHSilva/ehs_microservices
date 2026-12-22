@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.route.Route;
+import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -21,8 +22,16 @@ import java.util.Optional;
 import static org.springframework.cloud.gateway.support.ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR;
 
 @Component
-public class JwtAuthFilter implements GlobalFilter {
+public class JwtAuthFilter implements GlobalFilter, Ordered {
 
+    private static final java.util.Set<String> PUBLIC_AUTH_PATHS = java.util.Set.of(
+            "/auth/login",
+            "/auth/register",
+            "/auth/apps/request",
+            "/auth/apps/confirm",
+            "/auth/password/forgot",
+            "/auth/password/reset"
+    );
 
     private static final org.slf4j.Logger log = LoggerFactory.getLogger(JwtAuthFilter.class);
     private final JwtUtil jwtUtil;
@@ -32,8 +41,15 @@ public class JwtAuthFilter implements GlobalFilter {
     }
 
     @Override
+    public int getOrder() {
+        // Precisa rodar antes do RewritePath das rotas/serviços para validar o
+        // caminho completo (com prefixo do serviço).
+        return -100;
+    }
+
+    @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        String path = exchange.getRequest().getURI().getPath();
+        String rawPath = exchange.getRequest().getURI().getPath();
         String method = exchange.getRequest().getMethod().name();
         Map<String, Object> meta = null;
         String ip = getClientIp(exchange);
@@ -46,20 +62,20 @@ public class JwtAuthFilter implements GlobalFilter {
             service = route.getUri().getHost();
         }
 
+        String path = stripServicePrefix(rawPath, service);
+
         // Rotas internas entre serviços nunca são expostas pelo gateway.
-        if (path.startsWith("/internal") || path.contains("/internal/")) {
+        if (isInternalPath(rawPath) || isInternalPath(path)) {
             exchange.getResponse().setStatusCode(HttpStatus.NOT_FOUND);
             return exchange.getResponse().setComplete();
         }
 
-        // Rotas públicas: saúde, login/cadastro (o RewritePath do discovery roda antes
-        // deste filtro, então o caminho já está sem o prefixo do serviço), a confirmação
-        // de cadastro enviada por e-mail e o admin do Spring Boot.
-        if (path.startsWith("/ping") || path.startsWith("/auth") || path.startsWith("/confirm")
-                || path.startsWith("/budgets/public")
-                || "admin".equalsIgnoreCase(service) || path.contains("swagger") || path.contains("/api-docs")) {
+        // Rotas públicas: saúde, endpoints públicos de autenticação, confirmação de
+        // cadastro, aprovação pública de orçamento, documentação e o admin do Spring
+        // Boot Admin. Headers de identidade enviados pelo cliente são removidos.
+        if (isPublicPath(path, service)) {
             Logger.log(null, method, path, service, meta, ip);
-            return chain.filter(exchange);
+            return chain.filter(stripClientIdentity(exchange));
         }
 
         String authHeader = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
@@ -124,23 +140,84 @@ public class JwtAuthFilter implements GlobalFilter {
         }
 
         String subject = jwt.getSubject();
+        if (subject == null || subject.isBlank()) {
+            exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+            return exchange.getResponse().setComplete();
+        }
         String rolesHeader = roles == null ? "" : String.join(",", roles);
         String appScopeHeader = taskScope != null ? taskScope : assistantScope;
+        String finalSubject = subject;
+        String finalAppScopeHeader = appScopeHeader;
 
-        exchange = exchange.mutate()
+        ServerWebExchange mutated = exchange.mutate()
                 .request(builder ->
                         builder.headers(headers -> {
-                            headers.set("X-User-ID", subject);
+                            headers.set("X-User-ID", finalSubject);
                             headers.set("X-User-Roles", rolesHeader);
-                            if (appScopeHeader != null) {
-                                // Sobrescreve qualquer valor enviado pelo cliente.
-                                headers.set("X-App-Scope", appScopeHeader);
+                            headers.remove("X-App-Scope");
+                            if (finalAppScopeHeader != null) {
+                                headers.set("X-App-Scope", finalAppScopeHeader);
                             }
                         }))
                 .build();
 
-        Logger.log(subject, method, path, service, meta, ip);
-        return chain.filter(exchange);
+        Logger.log(finalSubject, method, path, service, meta, ip);
+        return chain.filter(mutated);
+    }
+
+    private ServerWebExchange stripClientIdentity(ServerWebExchange exchange) {
+        return exchange.mutate()
+                .request(builder -> builder.headers(headers -> {
+                    headers.remove("X-User-ID");
+                    headers.remove("X-User-Roles");
+                    headers.remove("X-App-Scope");
+                }))
+                .build();
+    }
+
+    private String stripServicePrefix(String rawPath, String service) {
+        if (rawPath == null) {
+            return "/";
+        }
+        if (service == null || service.isBlank()) {
+            return rawPath;
+        }
+        String prefix = "/" + service.toLowerCase();
+        String lower = rawPath.toLowerCase();
+        if (lower.equals(prefix)) {
+            return "/";
+        }
+        if (lower.startsWith(prefix + "/")) {
+            return rawPath.substring(prefix.length());
+        }
+        return rawPath;
+    }
+
+    private boolean isInternalPath(String path) {
+        return path != null && (path.equals("/internal") || path.startsWith("/internal/") || path.contains("/internal/"));
+    }
+
+    private boolean isPublicPath(String path, String service) {
+        if (path == null) {
+            return false;
+        }
+        if (path.equals("/ping") || path.startsWith("/ping/")) {
+            return true;
+        }
+        if (PUBLIC_AUTH_PATHS.contains(path)) {
+            return true;
+        }
+        if (path.equals("/confirm") || path.startsWith("/confirm/")) {
+            return true;
+        }
+        if ("budgets".equalsIgnoreCase(service)
+                && (path.equals("/public") || path.startsWith("/public/"))) {
+            return true;
+        }
+        if ("admin".equalsIgnoreCase(service)) {
+            return true;
+        }
+        return path.contains("swagger") || path.startsWith("/v3/api-docs");
     }
 
     /**

@@ -6,8 +6,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import jakarta.validation.ConstraintViolationException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -66,6 +71,34 @@ public class GlobalExceptionsHandler {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new DefaultResponse<Void>(ex.getMessage()));
     }
 
+    @ExceptionHandler({DisabledException.class, LockedException.class})
+    public ResponseEntity<@NonNull DefaultResponse<Void>> handleDisabledAccount(RuntimeException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new DefaultResponse<Void>("Conta indisponível"));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<@NonNull DefaultResponse<Void>> handleValidation(MethodArgumentNotValidException ex) {
+        String message = ex.getBindingResult().getFieldErrors().stream()
+                .findFirst()
+                .map(error -> error.getField() + ": " + error.getDefaultMessage())
+                .orElse("Dados inválidos");
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new DefaultResponse<Void>(message));
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<@NonNull DefaultResponse<Void>> handleConstraint(ConstraintViolationException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new DefaultResponse<Void>(ex.getConstraintViolations().stream()
+                        .findFirst()
+                        .map(v -> v.getMessage())
+                        .orElse("Dados inválidos")));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<@NonNull DefaultResponse<Void>> handleUnreadable(HttpMessageNotReadableException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new DefaultResponse<Void>("Corpo da requisição inválido"));
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<@NonNull DefaultResponse<Void>> handleAccessDenied(AccessDeniedException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new DefaultResponse<Void>("Acesso negado"));
@@ -74,6 +107,6 @@ public class GlobalExceptionsHandler {
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<@NonNull DefaultResponse<Void>> handleGeneric(RuntimeException ex) {
         log.error("Erro inesperado", ex);
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new DefaultResponse<Void>(ex.getMessage()));
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new DefaultResponse<Void>("Erro interno do servidor"));
     }
 }

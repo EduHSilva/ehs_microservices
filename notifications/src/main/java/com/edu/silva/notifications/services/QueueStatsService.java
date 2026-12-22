@@ -53,11 +53,18 @@ public class QueueStatsService {
                 emailRepository.countByStatus(StatusEmail.SENT),
                 emailRepository.countByStatus(StatusEmail.ERROR),
                 lastError.map(Email::getSentDate).orElse(null),
-                lastError.map(Email::getEmailTo).orElse(null)
+                lastError.map(Email::getEmailTo).map(this::maskEmail).orElse(null)
         );
     }
 
     private long asLong(Object value) {
         return value instanceof Number number ? number.longValue() : 0;
+    }
+
+    private String maskEmail(String email) {
+        if (email == null || email.isBlank()) return null;
+        int at = email.indexOf('@');
+        if (at <= 0) return "***";
+        return email.charAt(0) + "***" + email.substring(at);
     }
 }

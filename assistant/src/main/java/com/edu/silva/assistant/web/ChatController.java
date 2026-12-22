@@ -44,6 +44,10 @@ public class ChatController {
         if (!"user".equals(last.role())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The last message must be from the user");
         }
+        if (!chatService.configured()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Assistant is not configured (GROQ_API_KEY missing)");
+        }
         if (!quota.tryAcquire(userId)) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Daily assistant quota reached");
         }

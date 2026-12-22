@@ -7,6 +7,7 @@ import com.silva.edu.finances.domain.dtos.response.StatementImportResultResponse
 import com.silva.edu.finances.domain.dtos.request.ReviewImportedTransactionRequest;
 import com.silva.edu.finances.domain.dtos.response.TransactionResponseDTO;
 import com.silva.edu.finances.domain.dtos.response.TransactionImportAuditResponse;
+import com.silva.edu.finances.domain.entities.Category;
 import com.silva.edu.finances.domain.entities.Transaction;
 import com.silva.edu.finances.domain.entities.TransactionImportAudit;
 import com.silva.edu.finances.domain.enums.TransactionEntryType;
@@ -81,8 +82,8 @@ public class StatementImportServiceImpl implements StatementImportService {
                 transaction.setValue(line.amount());
                 transaction.setIncome(line.income());
                 transaction.setExecutionDate(Date.from(line.date().atTime(12, 0).toInstant(ZoneOffset.UTC)));
-                transaction.setCategory(line.categoryId() == null ? null : categories
-                        .requireAccessible(line.categoryId()));
+                transaction.setCategory(line.categoryId() == null ? null
+                        : requireCategory(line.categoryId(), line.income()));
                 // Sai de DELETED e volta para a revisão, reaproveitando a chave única.
                 transaction.setEntryType(TransactionEntryType.NORMAL);
                 transaction.setStatus(TransactionStatus.REVIEW);
@@ -104,7 +105,7 @@ public class StatementImportServiceImpl implements StatementImportService {
             // Extrato nunca cria CARD/TRANSFER/INVOICE_PAYMENT (sem casamento de fatura no v1).
             transaction.setEntryType(TransactionEntryType.NORMAL);
             if (line.categoryId() != null) {
-                transaction.setCategory(categories.requireAccessible(line.categoryId()));
+                transaction.setCategory(requireCategory(line.categoryId(), line.income()));
             }
             transactions.save(transaction);
             record(transaction, "IMPORTED", userId);
@@ -127,7 +128,7 @@ public class StatementImportServiceImpl implements StatementImportService {
             return null;
         }
         if (request.categoryId() != null) {
-            transaction.setCategory(categories.requireAccessible(request.categoryId()));
+            transaction.setCategory(requireCategory(request.categoryId(), transaction.isIncome()));
         }
         transaction.setStatus(TransactionStatus.OK);
         record(transaction, "APPROVED", userId);
@@ -141,6 +142,13 @@ public class StatementImportServiceImpl implements StatementImportService {
         if (transaction.getAccountId() != null) accountService.requireAccess(transaction.getAccountId());
         return auditRepository.findAllByTransactionIdAndUserIdOrderByCreatedAtAsc(transactionId, transaction.getUserId())
                 .stream().map(a -> new TransactionImportAuditResponse(a.getId(), a.getTransactionId(), a.getEvent(), a.getCreatedAt())).toList();
+    }
+
+    private Category requireCategory(UUID categoryId, boolean income) {
+        Category category = categories.requireAccessible(categoryId);
+        if (category.isIncome() != income)
+            throw new IllegalArgumentException("Category direction does not match transaction");
+        return category;
     }
 
     private void record(Transaction transaction, String event, UUID userId) {

@@ -52,6 +52,7 @@ public class TaskServiceImpl implements TaskService {
         task.setType(dto.type() == null ? TaskType.UNIQUE : dto.type());
         task.setStartDate(dto.startDate() == null ? new java.util.Date() : dto.startDate());
         task.setEndDate(dto.endDate());
+        validateDateRange(task);
         task.setStatus(TaskStatus.PENDING);
         task.setPriority(dto.priority() == null ? TaskPriority.MEDIUM : dto.priority());
         task.setClientId(dto.clientId());
@@ -68,8 +69,11 @@ public class TaskServiceImpl implements TaskService {
     }
 
     @Override
+    @Transactional
     public void delete(UUID id) {
-        repository.delete(findEntity(id));
+        Task task = findEntity(id);
+        completionRepository.deleteByTaskId(task.getId());
+        repository.delete(task);
     }
 
     @Override
@@ -114,6 +118,10 @@ public class TaskServiceImpl implements TaskService {
     @Transactional
     public TaskResponseDTO update(UUID id, UpdateTaskDTO request) {
         Task task = findEntity(id);
+        TaskType oldType = task.getType();
+        List<Integer> oldRecurrenceDays = task.getRecurrenceDays() == null ? null : List.copyOf(task.getRecurrenceDays());
+        Integer oldDayOfMonth = task.getRecurrenceDayOfMonth();
+        Integer oldWeeklyGoal = task.getWeeklyGoal();
         if (request.title() != null) {
             task.setTitle(request.title());
         }
@@ -160,6 +168,14 @@ public class TaskServiceImpl implements TaskService {
             task.setWeeklyGoal(request.weeklyGoal());
         }
         normalizeRecurrence(task);
+        validateDateRange(task);
+        boolean scheduleChanged = task.getType() != oldType
+                || !java.util.Objects.equals(task.getRecurrenceDays(), oldRecurrenceDays)
+                || !java.util.Objects.equals(task.getRecurrenceDayOfMonth(), oldDayOfMonth)
+                || !java.util.Objects.equals(task.getWeeklyGoal(), oldWeeklyGoal);
+        if (scheduleChanged) {
+            completionRepository.deleteByTaskId(task.getId());
+        }
 
         if (request.status() != null) {
             updateStatus(task, request.status(), request.completionDate());
@@ -188,11 +204,17 @@ public class TaskServiceImpl implements TaskService {
     }
 
     private void updateStatus(Task task, TaskStatus status, LocalDate completionDate) {
+        if (status == TaskStatus.DELETED) {
+            throw new CustomExceptions.InvalidTaskCompletionException("Use the delete endpoint to remove a task");
+        }
         LocalDate date = completionDate == null ? RequestTimeZone.today() : completionDate;
 
         // A single task keeps the day it was executed, so the calendar can show it only there.
         // Reopening it clears the day and it goes back to covering the whole period.
         if (task.getType() == null || !task.getType().isRecurring()) {
+            if (status == TaskStatus.DONE && date.isAfter(RequestTimeZone.today())) {
+                throw new CustomExceptions.InvalidTaskCompletionException("Completion date cannot be in the future");
+            }
             task.setCompletedDate(status == TaskStatus.DONE ? date : null);
             task.setStatus(status);
             return;
@@ -353,8 +375,14 @@ public class TaskServiceImpl implements TaskService {
         }
 
         long skipped = Math.max(0, scheduledPast - completedPast);
-        long scheduled = scheduledPast + goal; // current week still counts its full target
+        long scheduled = scheduledPast + (lastScheduledDay.isBefore(currentWeekStart) ? 0 : goal);
         return new DailyTaskStatisticsDTO(scheduled, completed, skipped, completedToday);
+    }
+
+    private void validateDateRange(Task task) {
+        if (task.getEndDate() != null && asLocalDate(task.getEndDate()).isBefore(asLocalDate(task.getStartDate()))) {
+            throw new CustomExceptions.InvalidTaskCompletionException("End date cannot be before start date");
+        }
     }
 
     private LocalDate taskStart(Task task) {

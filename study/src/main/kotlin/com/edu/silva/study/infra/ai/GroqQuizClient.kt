@@ -8,6 +8,7 @@ import org.springframework.http.MediaType
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientResponseException
 
 @Component
 class GroqQuizClient(
@@ -33,7 +34,10 @@ class GroqQuizClient(
         return try {
             call(model, prompt)
         } catch (ex: Exception) {
-            if (fallbackModel.isNotBlank() && fallbackModel != model) {
+            val retryable = ex !is RestClientResponseException ||
+                ex.statusCode.value() == 429 ||
+                ex.statusCode.is5xxServerError
+            if (retryable && fallbackModel.isNotBlank() && fallbackModel != model) {
                 log.warn("Primary model failed, trying fallback: {}", ex.message)
                 call(fallbackModel, prompt)
             } else throw ex

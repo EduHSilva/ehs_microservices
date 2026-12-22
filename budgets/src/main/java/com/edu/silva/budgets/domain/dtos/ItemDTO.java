@@ -5,7 +5,6 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.springframework.beans.BeanUtils;
 
 import java.util.UUID;
 
@@ -22,8 +21,11 @@ public class ItemDTO {
     private double subTotal;
 
     public ItemDTO(Item item) {
-        BeanUtils.copyProperties(item, this);
-        this.price = item.getPriceUn();
+        this.id = item.getId();
+        this.name = item.getName();
+        this.description = item.getDescription();
+        this.quantity = item.getQuantity() == null ? 0 : item.getQuantity();
+        this.price = item.getPriceUn() == null ? 0 : item.getPriceUn();
         this.subTotal = this.price * this.quantity;
     }
 }

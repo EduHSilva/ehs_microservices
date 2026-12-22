@@ -54,7 +54,7 @@ public class CategoryServiceImpl implements CategoryService {
 
     @Override
     public void delete(UUID id) {
-        repository.delete(findEntity(id));
+        repository.delete(findOwnEntity(id));
     }
 
     @Override
@@ -86,7 +86,7 @@ public class CategoryServiceImpl implements CategoryService {
 
     @Override
     public CategoryResponseDTO update(UUID id, UpdateCategoryRequestDTO request) {
-        Category category = findEntity(id);
+        Category category = findOwnEntity(id);
         if (!request.title().equals(category.getTitle())) {
             category.setCustomized(category.getDefaultKey() != null && !isCatalogTitle(category.getDefaultKey(), request.title()));
         }
@@ -119,6 +119,13 @@ public class CategoryServiceImpl implements CategoryService {
         Category category = repository.findById(id)
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(Category.class.getSimpleName(), id));
         if (!accountService.visibleUserIds().contains(category.getUserId()))
+            throw new CustomExceptions.EntityNotFoundException(Category.class.getSimpleName(), id);
+        return category;
+    }
+
+    private Category findOwnEntity(UUID id) {
+        Category category = findEntity(id);
+        if (!UserContext.getUser().equals(category.getUserId()))
             throw new CustomExceptions.EntityNotFoundException(Category.class.getSimpleName(), id);
         return category;
     }

@@ -7,7 +7,9 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.stereotype.Component
+import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.RestClient
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -21,7 +23,13 @@ import java.util.UUID
 class TasksClient(
     @Value("\${tasks.service.url:http://localhost:8686}") tasksServiceUrl: String
 ) {
-    private val client = RestClient.create(tasksServiceUrl)
+    private val client = RestClient.builder()
+        .baseUrl(tasksServiceUrl)
+        .requestFactory(SimpleClientHttpRequestFactory().apply {
+            setConnectTimeout(Duration.ofSeconds(3))
+            setReadTimeout(Duration.ofSeconds(10))
+        })
+        .build()
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun tasksForUser(
@@ -34,21 +42,26 @@ class TasksClient(
         val collected = mutableListOf<TaskResponseDTO>()
         var page = 0
         while (page < MAX_PAGES) {
-            val response = client.get()
-                .uri { builder ->
-                    builder.path("/")
-                        .queryParam("page", page)
-                        .queryParam("size", PAGE_SIZE)
-                        .queryParam("start", start.toString())
-                        .queryParam("end", end.toString())
-                        .apply { if (projectId != null) queryParam("projectId", projectId.toString()) }
-                        .build()
-                }
-                .header("X-User-ID", userId.toString())
-                .header("X-Time-Zone", zone.id)
-                .retrieve()
-                .body(object : ParameterizedTypeReference<DefaultResponse<PageResponse<TaskResponseDTO>>>() {})
-                ?: error("Tasks service returned an empty response")
+            val response = try {
+                client.get()
+                    .uri { builder ->
+                        builder.path("/")
+                            .queryParam("page", page)
+                            .queryParam("size", PAGE_SIZE)
+                            .queryParam("start", start.toString())
+                            .queryParam("end", end.toString())
+                            .apply { if (projectId != null) queryParam("projectId", projectId.toString()) }
+                            .build()
+                    }
+                    .header("X-User-ID", userId.toString())
+                    .header("X-Time-Zone", zone.id)
+                    .retrieve()
+                    .body(object : ParameterizedTypeReference<DefaultResponse<PageResponse<TaskResponseDTO>>>() {})
+                    ?: error("Tasks service returned an empty response")
+            } catch (ex: Exception) {
+                log.warn("Could not load tasks: {}", ex.message)
+                return collected
+            }
 
             val items = response.data?.items.orEmpty()
             collected += items

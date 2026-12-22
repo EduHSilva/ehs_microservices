@@ -9,8 +9,9 @@ import com.github.jknack.handlebars.Template;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,9 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class EmailServiceImpl implements EmailService {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailServiceImpl.class);
+
     final EmailRepository emailRepository;
     final JavaMailSender mailSender;
     final Handlebars handlebars;
@@ -38,15 +42,12 @@ public class EmailServiceImpl implements EmailService {
             email.setSentDate(LocalDateTime.now());
             email.setEmailFrom(emailFrom);
 
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setTo(email.getEmailTo());
-            message.setFrom(email.getEmailFrom());
-            message.setText(email.getContent());
-            message.setSubject(email.getSubject());
-
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
 
+            if (email.getEmailFrom() != null && !email.getEmailFrom().isBlank()) {
+                helper.setFrom(email.getEmailFrom());
+            }
             helper.setTo(email.getEmailTo());
             helper.setSubject(email.getSubject());
             helper.setText(email.getContent(), true);
@@ -55,6 +56,7 @@ public class EmailServiceImpl implements EmailService {
 
             email.setStatus(StatusEmail.SENT);
         } catch (Exception ex) {
+            log.error("Failed to send e-mail id={}: {}", email.getId(), ex.getMessage());
             email.setStatus(StatusEmail.ERROR);
         }
         emailRepository.save(email);

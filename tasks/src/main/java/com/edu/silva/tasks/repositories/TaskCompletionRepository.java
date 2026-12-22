@@ -19,4 +19,6 @@ public interface TaskCompletionRepository extends JpaRepository<TaskCompletion, 
     );
 
     void deleteByTaskIdAndCompletionDate(UUID taskId, LocalDate completionDate);
+
+    void deleteByTaskId(UUID taskId);
 }

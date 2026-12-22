@@ -76,9 +76,9 @@ public class AccountInviteNotifier {
             properties.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
             rabbitTemplate.send("", queue, new Message(body, properties));
         } catch (AmqpException ex) {
-            log.warn("account {} e-mail to {} could not be published: {}", kind, email, ex.getMessage());
+            log.warn("account {} e-mail could not be published: {}", kind, ex.getMessage());
         } catch (Exception ex) {
-            log.warn("account {} e-mail to {} could not be published: {}", kind, email, ex.getMessage());
+            log.warn("account {} e-mail could not be published: {}", kind, ex.getMessage());
         }
     }
 

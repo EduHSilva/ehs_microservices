@@ -38,13 +38,20 @@ public class ChatService {
     private final GroqClient groq;
     private final PromptBuilder prompts;
     private final ObjectMapper mapper;
+    private final QuotaService quota;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
-    public ChatService(FinancesClient finances, GroqClient groq, PromptBuilder prompts, ObjectMapper mapper) {
+    public ChatService(FinancesClient finances, GroqClient groq, PromptBuilder prompts, ObjectMapper mapper,
+                       QuotaService quota) {
         this.finances = finances;
         this.groq = groq;
         this.prompts = prompts;
         this.mapper = mapper;
+        this.quota = quota;
+    }
+
+    public boolean configured() {
+        return groq.configured();
     }
 
     public static long emitterTimeoutMs() {
@@ -61,6 +68,7 @@ public class ChatService {
         long startedAt = System.currentTimeMillis();
         int tokens = 0;
         String model = null;
+        boolean completed = false;
         try {
             if (!groq.configured()) {
                 fail(emitter, "O assistente ainda não está configurado (GROQ_API_KEY ausente).");
@@ -73,11 +81,12 @@ public class ChatService {
                     "month", snapshot.path("month").asText("")));
 
             for (int round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-                StreamResult result = groq.stream(messages, PromptBuilder.tools(),
+                boolean finalRound = round == MAX_TOOL_ROUNDS;
+                StreamResult result = groq.stream(messages, finalRound ? null : PromptBuilder.tools(),
                         delta -> send(emitter, "delta", Map.of("text", delta)));
                 tokens += result.totalTokens();
                 if (model == null) model = result.model();
-                if (result.toolCalls().isEmpty() || round == MAX_TOOL_ROUNDS) break;
+                if (result.toolCalls().isEmpty() || finalRound) break;
                 messages.add(assistantToolCalls(result.toolCalls()));
                 for (ToolCall call : result.toolCalls()) {
                     messages.add(toolResult(call, userId, request.accountId()));
@@ -85,6 +94,7 @@ public class ChatService {
             }
 
             send(emitter, "done", Map.of("model", model == null ? "" : model, "tokens", tokens));
+            completed = true;
             emitter.complete();
         } catch (SseSendException ex) {
             log.debug("assistant client disconnected before completion");
@@ -107,6 +117,9 @@ public class ChatService {
             log.error("assistant request failed", ex);
             fail(emitter, "Não consegui responder agora. Tente novamente.");
         } finally {
+            if (!completed && tokens == 0) {
+                quota.release(userId);
+            }
             log.info("assistant request user={} account={} ms={} tokens={} model={}",
                     prefix(userId), prefix(request.accountId()),
                     System.currentTimeMillis() - startedAt, tokens, model);

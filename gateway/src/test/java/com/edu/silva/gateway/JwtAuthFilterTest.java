@@ -7,43 +7,30 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.mockito.junit.jupiter.MockitoSettings;
-import org.mockito.quality.Strictness;
-import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequest;
-import org.springframework.http.server.reactive.ServerHttpResponse;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.net.URI;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.cloud.gateway.support.ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR;
 
 @ExtendWith(MockitoExtension.class)
-@MockitoSettings(strictness = Strictness.LENIENT)
 class JwtAuthFilterTest {
 
     @Mock
     private JwtUtil jwtUtil;
-    @Mock
-    private ServerWebExchange exchange;
-    @Mock
-    private GatewayFilterChain chain;
-    @Mock
-    private ServerHttpRequest request;
-    @Mock
-    private ServerHttpResponse response;
-    @Mock
-    private Route route;
     @Mock
     private DecodedJWT jwt;
     @Mock
@@ -54,98 +41,175 @@ class JwtAuthFilterTest {
     @BeforeEach
     void setUp() {
         filter = new JwtAuthFilter(jwtUtil);
-
-        when(exchange.getRequest()).thenReturn(request);
-        when(request.getURI()).thenReturn(URI.create("/finances/expenses"));
-        when(request.getMethod()).thenReturn(HttpMethod.GET);
-        when(exchange.getResponse()).thenReturn(response);
-        when(response.setComplete()).thenReturn(Mono.empty());
-        when(route.getUri()).thenReturn(URI.create("lb://finances"));
-        when(exchange.getAttribute(GATEWAY_ROUTE_ATTR)).thenReturn(route);
     }
 
-    private void bearerToken(String token) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
-        when(request.getHeaders()).thenReturn(headers);
+    private MockServerWebExchange exchange(String path, String service, String authorization, String... extraHeaders) {
+        var builder = MockServerHttpRequest.get(path);
+        if (authorization != null) {
+            builder.header(HttpHeaders.AUTHORIZATION, authorization);
+        }
+        for (int i = 0; i + 1 < extraHeaders.length; i += 2) {
+            builder.header(extraHeaders[i], extraHeaders[i + 1]);
+        }
+        MockServerWebExchange exchange = MockServerWebExchange.from(builder.build());
+        Route route = mock(Route.class);
+        when(route.getUri()).thenReturn(URI.create("lb://" + service));
+        exchange.getAttributes().put(GATEWAY_ROUTE_ATTR, route);
+        return exchange;
+    }
+
+    private void stubToken(String token, String subject, List<String> roles, List<String> audience) {
+        lenient().when(jwtUtil.validateToken(token)).thenReturn(jwt);
+        lenient().when(jwt.getSubject()).thenReturn(subject);
+        lenient().when(jwt.getClaim("roles")).thenReturn(rolesClaim);
+        lenient().when(rolesClaim.asList(String.class)).thenReturn(roles);
+        lenient().when(jwt.getAudience()).thenReturn(audience);
+    }
+
+    @Test
+    void shouldRunBeforeRouteRewriteFilters() {
+        assertThat(filter.getOrder()).isLessThan(0);
     }
 
     @Test
     void shouldReturnUnauthorizedWhenAuthorizationHeaderIsMissing() {
-        when(request.getHeaders()).thenReturn(new HttpHeaders());
+        MockServerWebExchange exchange = exchange("/finances/expenses", "finances", null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
-        filter.filter(exchange, chain).block();
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
 
-        verify(response).setStatusCode(HttpStatus.UNAUTHORIZED);
-        verify(chain, never()).filter(any());
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
     }
 
     @Test
     void shouldForbidWhenTokenWasIssuedForAnotherApp() {
-        bearerToken("token");
-        when(jwtUtil.validateToken("token")).thenReturn(jwt);
-        when(jwt.getClaim("roles")).thenReturn(rolesClaim);
-        when(rolesClaim.asList(String.class)).thenReturn(List.of("FINANCES"));
-        when(jwt.getAudience()).thenReturn(List.of("STUDY"));
+        MockServerWebExchange exchange = exchange("/finances/expenses", "finances", "Bearer token");
+        stubToken("token", "user-id", List.of("FINANCES"), List.of("STUDY"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
-        filter.filter(exchange, chain).block();
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
 
-        verify(response).setStatusCode(HttpStatus.FORBIDDEN);
-        verify(chain, never()).filter(any());
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
     }
 
     @Test
     void shouldForbidWhenUserLacksRoleForTheApp() {
-        bearerToken("token");
-        when(jwtUtil.validateToken("token")).thenReturn(jwt);
-        when(jwt.getClaim("roles")).thenReturn(rolesClaim);
-        when(rolesClaim.asList(String.class)).thenReturn(List.of("STUDY"));
-        when(jwt.getAudience()).thenReturn(List.of("FINANCES"));
+        MockServerWebExchange exchange = exchange("/finances/expenses", "finances", "Bearer token");
+        stubToken("token", "user-id", List.of("STUDY"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
-        filter.filter(exchange, chain).block();
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
 
-        verify(response).setStatusCode(HttpStatus.FORBIDDEN);
-        verify(chain, never()).filter(any());
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
     }
 
     @Test
-    void shouldAllowConfirmationLinkWithoutToken() {
-        when(request.getURI()).thenReturn(URI.create("/confirm/00000000-0000-0000-0000-000000000000"));
-        when(request.getHeaders()).thenReturn(new HttpHeaders());
-        when(route.getUri()).thenReturn(URI.create("lb://users"));
-        when(chain.filter(exchange)).thenReturn(Mono.empty());
+    void shouldAllowConfirmationLinkWithoutTokenAndStripIdentityHeaders() {
+        MockServerWebExchange exchange = exchange(
+                "/users/confirm/00000000-0000-0000-0000-000000000000",
+                "users", null,
+                "X-User-ID", "forged", "X-User-Roles", "ADMIN");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
-        filter.filter(exchange, chain).block();
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
 
-        verify(chain).filter(exchange);
-        verify(response, never()).setStatusCode(HttpStatus.UNAUTHORIZED);
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isNull();
+    }
+
+    @Test
+    void shouldAllowPublicBudgetApprovalWithoutToken() {
+        MockServerWebExchange exchange = exchange(
+                "/budgets/public/abc-token", "budgets", null,
+                "X-User-ID", "forged");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID")).isNull();
+    }
+
+    @Test
+    void shouldRequireTokenForProtectedAuthEndpoint() {
+        MockServerWebExchange exchange = exchange("/users/auth/me", "users", null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
     }
 
     @Test
     void shouldForbidTasksWhenTokenIsFromAnotherApp() {
-        when(request.getURI()).thenReturn(URI.create("/tasks"));
-        when(route.getUri()).thenReturn(URI.create("lb://tasks"));
-        bearerToken("token");
-        when(jwtUtil.validateToken("token")).thenReturn(jwt);
-        when(jwt.getClaim("roles")).thenReturn(rolesClaim);
-        when(rolesClaim.asList(String.class)).thenReturn(List.of("FINANCES"));
-        when(jwt.getAudience()).thenReturn(List.of("FINANCES"));
+        MockServerWebExchange exchange = exchange("/tasks", "tasks", "Bearer token");
+        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
-        filter.filter(exchange, chain).block();
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
 
-        verify(response).setStatusCode(HttpStatus.FORBIDDEN);
-        verify(chain, never()).filter(any());
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldInjectIdentityHeadersAndOverrideClientScope() {
+        MockServerWebExchange exchange = exchange(
+                "/tasks", "tasks", "Bearer token",
+                "X-User-ID", "forged", "X-App-Scope", "ADMIN");
+        stubToken("token", "user-id", List.of("BUDGETS"), List.of("BUDGETS"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isEqualTo("user-id");
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isEqualTo("BUDGETS");
+        assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isEqualTo("BUDGETS");
     }
 
     @Test
     void shouldHideInternalRoutesEvenWithAValidToken() {
-        when(request.getURI()).thenReturn(URI.create("/users/internal/profiles"));
-        bearerToken("token");
-        when(jwtUtil.validateToken("token")).thenReturn(jwt);
+        MockServerWebExchange exchange = exchange("/users/internal/profiles", "users", "Bearer token");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
-        filter.filter(exchange, chain).block();
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
 
-        verify(response).setStatusCode(HttpStatus.NOT_FOUND);
-        verify(chain, never()).filter(any());
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(captured.get()).isNull();
     }
 }

@@ -131,9 +131,14 @@ public class TransactionServiceImpl implements TransactionService {
         requireEditableByCrud(transaction);
         boolean confirming = TransactionStatus.OK.equals(request.status())
                 && transaction.getStatus() == TransactionStatus.PENDING;
-        // Trocar o cartão ou voltar a NORMAL sai do ciclo, então o teto pode voltar a zero.
-        BigDecimal newValue = request.value();
-        lockPaidCycle(transaction, confirming ? BigDecimal.ZERO : newValue);
+        // Trocar de cartão, voltar a NORMAL ou deixar de estar OK tira a compra do
+        // ciclo pago, então o valor efetivo no ciclo é zero.
+        TransactionStatus resultingStatus = request.status() != null ? request.status() : transaction.getStatus();
+        boolean leavingCard = Boolean.TRUE.equals(request.clearCreditCard()) && transaction.getCreditCard() != null
+                || (request.creditCardId() != null && (transaction.getCreditCard() == null
+                || !request.creditCardId().equals(transaction.getCreditCard().getId())));
+        boolean staysInCycle = resultingStatus == TransactionStatus.OK && !leavingCard;
+        lockPaidCycle(transaction, staysInCycle ? request.value() : BigDecimal.ZERO);
         transaction.setValue(request.value());
         transaction.setTitle(request.title());
         if (request.executionDate() != null) {

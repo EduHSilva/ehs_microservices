@@ -51,10 +51,10 @@ public class UsersServiceClient {
             if (response == null || response.data() == null || response.data().isEmpty()) return Optional.empty();
             return Optional.of(response.data().get(0));
         } catch (RestClientResponseException ex) {
-            log.warn("users service lookup failed for {}: {}", id, ex.getStatusCode());
+            log.warn("users service lookup failed: {}", ex.getStatusCode());
             return Optional.empty();
         } catch (RuntimeException ex) {
-            log.warn("users service unavailable for {}: {}", id, ex.getMessage());
+            log.warn("users service unavailable: {}", ex.getMessage());
             return Optional.empty();
         }
     }
@@ -69,10 +69,10 @@ public class UsersServiceClient {
             return response == null ? Optional.empty() : Optional.ofNullable(response.data());
         } catch (RestClientResponseException ex) {
             if (ex.getStatusCode().value() == 404) return Optional.empty();
-            log.warn("users service lookup failed for {}: {}", email, ex.getStatusCode());
+            log.warn("users service lookup failed: {}", ex.getStatusCode());
             return Optional.empty();
         } catch (RuntimeException ex) {
-            log.warn("users service unavailable for {}: {}", email, ex.getMessage());
+            log.warn("users service unavailable: {}", ex.getMessage());
             return Optional.empty();
         }
     }

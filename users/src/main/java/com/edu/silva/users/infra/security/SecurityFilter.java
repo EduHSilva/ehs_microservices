@@ -39,8 +39,27 @@ public class SecurityFilter extends OncePerRequestFilter {
                 filterChain.doFilter(request, response);
                 return;
             }
-            Optional<User> user = userRepository.findById(UUID.fromString(decoded.getSubject()));
-            if (user.isEmpty()) return;
+            // Tokens de ação por e-mail (purpose) e tokens sem audiência não são
+            // tokens de sessão e não podem autenticar requisições.
+            var audience = decoded.getAudience();
+            boolean isSessionToken = (audience != null && !audience.isEmpty())
+                    && decoded.getClaim("purpose").asString() == null;
+            if (!isSessionToken) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+            UUID userId;
+            try {
+                userId = UUID.fromString(decoded.getSubject());
+            } catch (Exception e) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+            Optional<User> user = userRepository.findById(userId);
+            if (user.isEmpty()) {
+                filterChain.doFilter(request, response);
+                return;
+            }
             if (user.get().getStatus() != UserStatus.OK) {
                 filterChain.doFilter(request, response);
                 return;

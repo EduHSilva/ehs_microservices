@@ -87,7 +87,7 @@ public class GroqClient {
             payload.putObject("stream_options").put("include_usage", true);
 
             HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl() + CHAT_PATH))
-                    .timeout(Duration.ofSeconds(120))
+                    .timeout(Duration.ofSeconds(70))
                     .header("Authorization", "Bearer " + properties.groq().apiKey())
                     .header("Content-Type", "application/json")
                     .header("Accept", "text/event-stream")
@@ -96,7 +96,10 @@ public class GroqClient {
 
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() != 200) {
-                String body = new String(response.body().readAllBytes(), StandardCharsets.UTF_8);
+                String body;
+                try (InputStream errorBody = response.body()) {
+                    body = new String(errorBody.readNBytes(8192), StandardCharsets.UTF_8);
+                }
                 throw new GroqException(response.statusCode(), errorMessage(body));
             }
             return consume(model, response.body(), onDelta);

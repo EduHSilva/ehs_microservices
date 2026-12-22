@@ -76,7 +76,11 @@ public class FinancesClient {
             if (response.statusCode() >= 400) {
                 throw new FinancesUnavailableException(response.statusCode());
             }
-            return mapper.readTree(response.body()).path("data");
+            JsonNode data = mapper.readTree(response.body()).path("data");
+            if (data.isMissingNode() || data.isNull()) {
+                throw new FinancesUnavailableException(response.statusCode());
+            }
+            return data;
         } catch (FinancesAccessException | FinancesUnavailableException ex) {
             throw ex;
         } catch (InterruptedException ex) {

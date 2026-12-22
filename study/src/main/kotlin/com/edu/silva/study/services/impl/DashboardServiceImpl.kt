@@ -14,12 +14,15 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.RestClient
+import java.time.Duration
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 import java.util.Date
+import org.slf4j.LoggerFactory
 import java.util.UUID
 
 @Service
@@ -28,7 +31,14 @@ class DashboardServiceImpl(
     private val notesRepository: NotesRepository,
     @Value("\${tasks.service.url:http://localhost:8686}") tasksServiceUrl: String
 ) : DashboardService {
-    private val tasksClient = RestClient.create(tasksServiceUrl)
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val tasksClient = RestClient.builder()
+        .baseUrl(tasksServiceUrl)
+        .requestFactory(SimpleClientHttpRequestFactory().apply {
+            setConnectTimeout(Duration.ofSeconds(3))
+            setReadTimeout(Duration.ofSeconds(10))
+        })
+        .build()
 
     override fun get(userId: UUID): DashboardResponseDTO {
         val zone = RequestTimeZone.get()
@@ -45,22 +55,27 @@ class DashboardServiceImpl(
     }
 
     private fun fetchTasks(userId: UUID, start: LocalDate, end: LocalDate, zone: ZoneId): List<TaskResponseDTO> {
-        val response = tasksClient.get()
-            .uri { builder ->
-                builder.path("/")
-                    .queryParam("page", 0)
-                    .queryParam("size", 1000)
-                    .queryParam("start", start.toString())
-                    .queryParam("end", end.toString())
-                    .build()
-            }
-            .header("X-User-ID", userId.toString())
-            .header("X-Time-Zone", zone.id)
-            .retrieve()
-            .body(object : ParameterizedTypeReference<DefaultResponse<PageResponse<TaskResponseDTO>>>() {})
-            ?: error("Tasks service returned an empty response")
+        return try {
+            val response = tasksClient.get()
+                .uri { builder ->
+                    builder.path("/")
+                        .queryParam("page", 0)
+                        .queryParam("size", 1000)
+                        .queryParam("start", start.toString())
+                        .queryParam("end", end.toString())
+                        .build()
+                }
+                .header("X-User-ID", userId.toString())
+                .header("X-Time-Zone", zone.id)
+                .retrieve()
+                .body(object : ParameterizedTypeReference<DefaultResponse<PageResponse<TaskResponseDTO>>>() {})
+                ?: error("Tasks service returned an empty response")
 
-        return response.data?.items ?: emptyList()
+            response.data?.items ?: emptyList()
+        } catch (ex: Exception) {
+            log.warn("Could not load tasks for dashboard: {}", ex.message)
+            emptyList()
+        }
     }
 
     private fun calculateWeeklyProgress(

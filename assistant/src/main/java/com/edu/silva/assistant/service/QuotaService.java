@@ -28,12 +28,7 @@ public class QuotaService {
     }
 
     public synchronized boolean tryAcquire(String userId) {
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        if (!today.equals(day)) {
-            day = today;
-            perUser.clear();
-            globalUsed = 0;
-        }
+        rollDay();
         if (globalUsed >= globalDaily) return false;
         int used = perUser.getOrDefault(userId, 0);
         if (used >= perUserDaily) return false;
@@ -42,7 +37,27 @@ public class QuotaService {
         return true;
     }
 
+    public synchronized void release(String userId) {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        if (!today.equals(day)) return;
+        int used = perUser.getOrDefault(userId, 0);
+        if (used <= 0) return;
+        if (used == 1) perUser.remove(userId);
+        else perUser.put(userId, used - 1);
+        if (globalUsed > 0) globalUsed--;
+    }
+
     public synchronized int remaining(String userId) {
+        rollDay();
         return Math.max(0, perUserDaily - perUser.getOrDefault(userId, 0));
+    }
+
+    private void rollDay() {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        if (!today.equals(day)) {
+            day = today;
+            perUser.clear();
+            globalUsed = 0;
+        }
     }
 }

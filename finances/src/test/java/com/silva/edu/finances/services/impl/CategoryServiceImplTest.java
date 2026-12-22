@@ -1,6 +1,8 @@
 package com.silva.edu.finances.services.impl;
 
+import com.silva.edu.finances.domain.entities.Category;
 import com.silva.edu.finances.infra.config.UserContext;
+import com.silva.edu.finances.infra.exceptions.CustomExceptions;
 import com.silva.edu.finances.repositories.CategoryRepository;
 import com.silva.edu.finances.services.FinanceAccountService;
 import org.junit.jupiter.api.AfterEach;
@@ -14,11 +16,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,5 +56,20 @@ class CategoryServiceImplTest {
         assertThat(sort.getOrderFor("income").getDirection()).isEqualTo(Sort.Direction.DESC);
         assertThat(sort.getOrderFor("goal").getDirection()).isEqualTo(Sort.Direction.DESC);
         assertThat(sort.getOrderFor("title").getDirection()).isEqualTo(Sort.Direction.ASC);
+    }
+
+    @Test
+    void shouldNotAllowUpdatingCategoryFromAnotherVisibleUser() {
+        UserContext.setUser(userId);
+        UUID other = UUID.randomUUID();
+        Category category = new Category();
+        category.setId(UUID.randomUUID());
+        category.setUserId(other);
+        when(repository.findById(category.getId())).thenReturn(Optional.of(category));
+        when(accountService.visibleUserIds()).thenReturn(Set.of(userId, other));
+
+        assertThatThrownBy(() -> service.delete(category.getId()))
+                .isInstanceOf(CustomExceptions.EntityNotFoundException.class);
+        verify(repository, never()).delete(any());
     }
 }
