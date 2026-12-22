@@ -1,16 +1,20 @@
 package com.edu.silva.study.services.impl
 
+import com.edu.silva.study.domain.dto.requests.FlashcardAudioRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardDeckRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardReviewRequestDTO
 import com.edu.silva.study.domain.entities.Flashcard
+import com.edu.silva.study.domain.entities.FlashcardAudio
 import com.edu.silva.study.domain.entities.FlashcardDeck
 import com.edu.silva.study.infra.config.RequestTimeZone
 import com.edu.silva.study.infra.config.UserContext
 import com.edu.silva.study.infra.exceptions.EntityNotFoundException
 import com.edu.silva.study.infra.exceptions.InvalidRequestException
+import com.edu.silva.study.repositories.FlashcardAudioRepository
 import com.edu.silva.study.repositories.FlashcardDeckRepository
 import com.edu.silva.study.repositories.FlashcardRepository
+import com.edu.silva.study.services.FlashcardAudioValidator
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.data.Offset.offset
@@ -32,6 +36,7 @@ class FlashcardServiceImplTest {
 
     private lateinit var deckRepository: FlashcardDeckRepository
     private lateinit var cardRepository: FlashcardRepository
+    private lateinit var audioRepository: FlashcardAudioRepository
     private lateinit var service: FlashcardServiceImpl
     private lateinit var user: UUID
     private val zone = ZoneId.of("America/Sao_Paulo")
@@ -40,7 +45,8 @@ class FlashcardServiceImplTest {
     fun setUp() {
         deckRepository = Mockito.mock(FlashcardDeckRepository::class.java)
         cardRepository = Mockito.mock(FlashcardRepository::class.java)
-        service = FlashcardServiceImpl(deckRepository, cardRepository)
+        audioRepository = Mockito.mock(FlashcardAudioRepository::class.java)
+        service = FlashcardServiceImpl(deckRepository, cardRepository, audioRepository, FlashcardAudioValidator())
         user = UUID.randomUUID()
         UserContext.setUser(user)
         RequestTimeZone.set(zone.id)
@@ -80,6 +86,52 @@ class FlashcardServiceImplTest {
         repetitions = repetitions,
         lastReviewedAt = lastReviewedAt
     )
+
+    private fun audioRequest(
+        provider: String = "GOOGLE_DRIVE",
+        fileId: String = "file-123",
+        name: String = "aula.mp3",
+        mimeType: String = "audio/mpeg",
+        sizeBytes: Long = 1024
+    ): FlashcardAudioRequestDTO = FlashcardAudioRequestDTO(
+        provider = provider,
+        fileId = fileId,
+        name = name,
+        mimeType = mimeType,
+        sizeBytes = sizeBytes
+    )
+
+    private fun audio(
+        card: Flashcard? = null,
+        id: UUID = UUID.randomUUID(),
+        provider: String = "GOOGLE_DRIVE",
+        fileId: String = "file-123",
+        name: String = "aula.mp3",
+        mimeType: String = "audio/mpeg",
+        sizeBytes: Long = 1024
+    ): FlashcardAudio = FlashcardAudio(
+        id = id,
+        flashcard = card,
+        userId = user,
+        provider = provider,
+        fileId = fileId,
+        name = name,
+        mimeType = mimeType,
+        sizeBytes = sizeBytes
+    )
+
+    private fun stubSavedEntities() {
+        Mockito.`when`(cardRepository.save(Mockito.any(Flashcard::class.java))).thenAnswer { invocation ->
+            val entity = invocation.arguments[0] as Flashcard
+            if (entity.id == null) entity.id = UUID.randomUUID()
+            entity
+        }
+        Mockito.`when`(audioRepository.save(Mockito.any(FlashcardAudio::class.java))).thenAnswer { invocation ->
+            val entity = invocation.arguments[0] as FlashcardAudio
+            if (entity.id == null) entity.id = UUID.randomUUID()
+            entity
+        }
+    }
 
     private fun startOfDayAfter(days: Long): Date =
         Date.from(LocalDate.now(zone).plusDays(days).atStartOfDay(zone).toInstant())
@@ -296,11 +348,13 @@ class FlashcardServiceImplTest {
         assertThat(response.easeFactor).isEqualTo(2.5)
         assertThat(response.repetitions).isZero()
         assertThat(response.lastReviewedAt).isNull()
+        assertThat(response.audio).isNull()
         assertThat(response.dueDate.time).isGreaterThanOrEqualTo(before.time)
         val captor = ArgumentCaptor.forClass(Flashcard::class.java)
         Mockito.verify(cardRepository).save(captor.capture())
         assertThat(captor.value.userId).isEqualTo(user)
         assertThat(captor.value.deck).isSameAs(deck)
+        Mockito.verify(audioRepository, Mockito.never()).save(Mockito.any(FlashcardAudio::class.java))
     }
 
     @Test
@@ -475,6 +529,7 @@ class FlashcardServiceImplTest {
         service.deleteCard(card.id)
 
         Mockito.verify(cardRepository).delete(card)
+        Mockito.verify(audioRepository, Mockito.never()).delete(Mockito.any(FlashcardAudio::class.java))
     }
 
     @Test
@@ -487,5 +542,222 @@ class FlashcardServiceImplTest {
         assertThatThrownBy { service.deleteCard(id) }
             .isInstanceOf(EntityNotFoundException::class.java)
         Mockito.verify(cardRepository, Mockito.never()).delete(Mockito.any(Flashcard::class.java))
+    }
+
+    @Test
+    fun `addCard with audio stores normalized metadata for current user`() {
+        val deck = deck("Deck")
+        Mockito.`when`(deckRepository.findByIdAndUserId(deck.id!!, user)).thenReturn(Optional.of(deck))
+        stubSavedEntities()
+        val request = FlashcardRequestDTO(
+            "front",
+            "back",
+            audio = audioRequest(
+                provider = " google_drive ",
+                fileId = " file-123 ",
+                name = " aula.mp3 ",
+                mimeType = "AUDIO/MPEG; codecs=mp3",
+                sizeBytes = 2048
+            )
+        )
+
+        val response = service.addCard(deck.id, request)
+
+        assertThat(response.audio).isNotNull
+        assertThat(response.audio!!.provider).isEqualTo("GOOGLE_DRIVE")
+        assertThat(response.audio!!.fileId).isEqualTo("file-123")
+        assertThat(response.audio!!.name).isEqualTo("aula.mp3")
+        assertThat(response.audio!!.mimeType).isEqualTo("audio/mpeg")
+        assertThat(response.audio!!.sizeBytes).isEqualTo(2048)
+        val cardCaptor = ArgumentCaptor.forClass(Flashcard::class.java)
+        Mockito.verify(cardRepository).save(cardCaptor.capture())
+        val audioCaptor = ArgumentCaptor.forClass(FlashcardAudio::class.java)
+        Mockito.verify(audioRepository).save(audioCaptor.capture())
+        val savedAudio = audioCaptor.value
+        assertThat(savedAudio.flashcard).isSameAs(cardCaptor.value)
+        assertThat(savedAudio.userId).isEqualTo(user)
+        assertThat(savedAudio.provider).isEqualTo("GOOGLE_DRIVE")
+        assertThat(savedAudio.fileId).isEqualTo("file-123")
+        assertThat(savedAudio.name).isEqualTo("aula.mp3")
+        assertThat(savedAudio.mimeType).isEqualTo("audio/mpeg")
+        assertThat(savedAudio.sizeBytes).isEqualTo(2048)
+        assertThat(cardCaptor.value.audio).isSameAs(savedAudio)
+    }
+
+    @Test
+    fun `addCard rejects invalid audio before saving card`() {
+        val deck = deck("Deck")
+        Mockito.`when`(deckRepository.findByIdAndUserId(deck.id!!, user)).thenReturn(Optional.of(deck))
+
+        assertThatThrownBy {
+            service.addCard(deck.id, FlashcardRequestDTO("front", "back", audio = audioRequest(mimeType = "video/mp4")))
+        }.isInstanceOf(InvalidRequestException::class.java)
+            .hasMessageContaining("MIME")
+
+        Mockito.verify(cardRepository, Mockito.never()).save(Mockito.any(Flashcard::class.java))
+        Mockito.verify(audioRepository, Mockito.never()).save(Mockito.any(FlashcardAudio::class.java))
+    }
+
+    @Test
+    fun `updateCard without audio preserves existing audio metadata`() {
+        val card = card()
+        val existing = audio(card, fileId = "keep-me", name = "mantido.mp3")
+        card.audio = existing
+        Mockito.`when`(cardRepository.findByIdAndUserId(card.id!!, user)).thenReturn(Optional.of(card))
+        Mockito.`when`(cardRepository.save(card)).thenReturn(card)
+
+        val response = service.updateCard(card.id, FlashcardRequestDTO("novo front", "novo back"))
+
+        assertThat(response.audio).isNotNull
+        assertThat(response.audio!!.fileId).isEqualTo("keep-me")
+        assertThat(response.audio!!.name).isEqualTo("mantido.mp3")
+        assertThat(card.audio).isSameAs(existing)
+        Mockito.verify(audioRepository, Mockito.never()).findByFlashcardIdAndUserId(card.id!!, user)
+        Mockito.verify(audioRepository, Mockito.never()).save(Mockito.any(FlashcardAudio::class.java))
+        Mockito.verify(audioRepository, Mockito.never()).delete(Mockito.any(FlashcardAudio::class.java))
+    }
+
+    @Test
+    fun `updateCard with audio creates metadata when card has none`() {
+        val card = card()
+        Mockito.`when`(cardRepository.findByIdAndUserId(card.id!!, user)).thenReturn(Optional.of(card))
+        Mockito.`when`(cardRepository.save(card)).thenReturn(card)
+        Mockito.`when`(audioRepository.findByFlashcardIdAndUserId(card.id!!, user)).thenReturn(Optional.empty())
+        Mockito.`when`(audioRepository.save(Mockito.any(FlashcardAudio::class.java))).thenAnswer { invocation ->
+            val entity = invocation.arguments[0] as FlashcardAudio
+            if (entity.id == null) entity.id = UUID.randomUUID()
+            entity
+        }
+
+        val response = service.updateCard(card.id, FlashcardRequestDTO("front", "back", audio = audioRequest()))
+
+        assertThat(response.audio).isNotNull
+        assertThat(response.audio!!.fileId).isEqualTo("file-123")
+        assertThat(card.audio).isNotNull
+        val captor = ArgumentCaptor.forClass(FlashcardAudio::class.java)
+        Mockito.verify(audioRepository).save(captor.capture())
+        assertThat(captor.value.flashcard).isSameAs(card)
+        assertThat(captor.value.userId).isEqualTo(user)
+    }
+
+    @Test
+    fun `updateCard with audio replaces existing metadata in place`() {
+        val card = card()
+        val existing = audio(card, fileId = "old-file", name = "antigo.mp3")
+        val existingId = existing.id
+        card.audio = existing
+        Mockito.`when`(cardRepository.findByIdAndUserId(card.id!!, user)).thenReturn(Optional.of(card))
+        Mockito.`when`(cardRepository.save(card)).thenReturn(card)
+        Mockito.`when`(audioRepository.findByFlashcardIdAndUserId(card.id!!, user)).thenReturn(Optional.of(existing))
+        Mockito.`when`(audioRepository.save(existing)).thenReturn(existing)
+
+        val response = service.updateCard(
+            card.id,
+            FlashcardRequestDTO(
+                "front",
+                "back",
+                audio = audioRequest(fileId = "new-file", name = "novo.mp3", mimeType = "audio/ogg", sizeBytes = 4096)
+            )
+        )
+
+        assertThat(existing.id).isEqualTo(existingId)
+        assertThat(existing.fileId).isEqualTo("new-file")
+        assertThat(existing.name).isEqualTo("novo.mp3")
+        assertThat(existing.mimeType).isEqualTo("audio/ogg")
+        assertThat(existing.sizeBytes).isEqualTo(4096)
+        assertThat(existing.userId).isEqualTo(user)
+        assertThat(response.audio).isNotNull
+        assertThat(response.audio!!.fileId).isEqualTo("new-file")
+        assertThat(response.audio!!.mimeType).isEqualTo("audio/ogg")
+        Mockito.verify(audioRepository).save(existing)
+    }
+
+    @Test
+    fun `updateCard validates audio before changing card`() {
+        val card = card(front = "original", back = "original back")
+        Mockito.`when`(cardRepository.findByIdAndUserId(card.id!!, user)).thenReturn(Optional.of(card))
+
+        assertThatThrownBy {
+            service.updateCard(card.id, FlashcardRequestDTO("novo", "novo back", audio = audioRequest(sizeBytes = 0)))
+        }.isInstanceOf(InvalidRequestException::class.java)
+            .hasMessageContaining("greater than zero")
+
+        assertThat(card.front).isEqualTo("original")
+        assertThat(card.back).isEqualTo("original back")
+        Mockito.verify(cardRepository, Mockito.never()).save(Mockito.any(Flashcard::class.java))
+        Mockito.verify(audioRepository, Mockito.never()).save(Mockito.any(FlashcardAudio::class.java))
+    }
+
+    @Test
+    fun `removeCardAudio deletes audio metadata of current user`() {
+        val card = card()
+        val existing = audio(card)
+        Mockito.`when`(cardRepository.findByIdAndUserId(card.id!!, user)).thenReturn(Optional.of(card))
+        Mockito.`when`(audioRepository.findByFlashcardIdAndUserId(card.id!!, user)).thenReturn(Optional.of(existing))
+
+        service.removeCardAudio(card.id)
+
+        Mockito.verify(audioRepository).delete(existing)
+        Mockito.verify(cardRepository, Mockito.never()).delete(Mockito.any(Flashcard::class.java))
+    }
+
+    @Test
+    fun `removeCardAudio rejects null card, missing card and missing audio`() {
+        assertThatThrownBy { service.removeCardAudio(null) }
+            .isInstanceOf(EntityNotFoundException::class.java)
+
+        val missingCardId = UUID.randomUUID()
+        Mockito.`when`(cardRepository.findByIdAndUserId(missingCardId, user)).thenReturn(Optional.empty())
+        assertThatThrownBy { service.removeCardAudio(missingCardId) }
+            .isInstanceOf(EntityNotFoundException::class.java)
+
+        val card = card()
+        Mockito.`when`(cardRepository.findByIdAndUserId(card.id!!, user)).thenReturn(Optional.of(card))
+        Mockito.`when`(audioRepository.findByFlashcardIdAndUserId(card.id!!, user)).thenReturn(Optional.empty())
+        assertThatThrownBy { service.removeCardAudio(card.id) }
+            .isInstanceOf(EntityNotFoundException::class.java)
+            .hasMessageContaining("FlashcardAudio")
+
+        Mockito.verify(audioRepository, Mockito.never()).delete(Mockito.any(FlashcardAudio::class.java))
+    }
+
+    @Test
+    fun `findCards and findDue map audio metadata in card responses`() {
+        val deck = deck("Deck")
+        val card = card(deck)
+        card.audio = audio(card, fileId = "drive-file", name = "resumo.ogg", mimeType = "audio/ogg", sizeBytes = 900)
+        val pageable = PageRequest.of(
+            0, 20,
+            Sort.by(Sort.Direction.ASC, "dueDate").and(Sort.by(Sort.Direction.DESC, "createdDate"))
+        )
+        Mockito.`when`(deckRepository.findByIdAndUserId(deck.id!!, user)).thenReturn(Optional.of(deck))
+        Mockito.`when`(cardRepository.findAllByUserIdAndDeckId(user, deck.id!!, pageable))
+            .thenReturn(PageImpl(listOf(card), pageable, 1))
+        Mockito.`when`(cardRepository.findAllByUserIdAndDueDateLessThanEqual(user, Date(1_800_000_000_000), pageable))
+            .thenReturn(PageImpl(listOf(card), pageable, 1))
+
+        val cardsPage = service.findCards(deck.id, 0, 20)
+        val duePage = service.findDue(Date(1_800_000_000_000), 0, 20)
+
+        listOf(cardsPage.content.first(), duePage.content.first()).forEach { response ->
+            assertThat(response.audio).isNotNull
+            assertThat(response.audio!!.provider).isEqualTo("GOOGLE_DRIVE")
+            assertThat(response.audio!!.fileId).isEqualTo("drive-file")
+            assertThat(response.audio!!.name).isEqualTo("resumo.ogg")
+            assertThat(response.audio!!.mimeType).isEqualTo("audio/ogg")
+            assertThat(response.audio!!.sizeBytes).isEqualTo(900)
+        }
+    }
+
+    @Test
+    fun `reviewCard keeps audio metadata in response`() {
+        val card = card()
+        card.audio = audio(card, fileId = "review-file")
+        stubCardForReview(card)
+
+        val response = service.reviewCard(card.id, FlashcardReviewRequestDTO("good"))
+
+        assertThat(response.audio).isNotNull
+        assertThat(response.audio!!.fileId).isEqualTo("review-file")
     }
 }

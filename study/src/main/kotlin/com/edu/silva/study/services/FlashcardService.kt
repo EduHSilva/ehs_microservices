@@ -21,4 +21,5 @@ interface FlashcardService {
     fun updateCard(id: UUID?, request: FlashcardRequestDTO): FlashcardResponseDTO
     fun reviewCard(id: UUID?, request: FlashcardReviewRequestDTO): FlashcardResponseDTO
     fun deleteCard(id: UUID?)
+    fun removeCardAudio(id: UUID?)
 }

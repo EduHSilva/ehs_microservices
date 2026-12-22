@@ -1,5 +1,6 @@
 package com.edu.silva.study.domain
 
+import com.edu.silva.study.domain.dto.requests.FlashcardAudioRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardDeckRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardReviewRequestDTO
@@ -199,6 +200,14 @@ class DomainDefaultsAndValidationTest {
 
         val card = FlashcardRequestDTO("Frente", "Verso")
         assertThat(card.dueDate).isNull()
+        assertThat(card.audio).isNull()
+
+        val cardWithAudio = FlashcardRequestDTO(
+            "Frente",
+            "Verso",
+            audio = FlashcardAudioRequestDTO("GOOGLE_DRIVE", "file-1", "aula.mp3", "audio/mpeg", 1024)
+        )
+        assertThat(cardWithAudio.audio).isNotNull
 
         val simulation = SimulationGenerateRequestDTO()
         assertThat(simulation.folderIds).isNull()
@@ -263,12 +272,18 @@ class DomainDefaultsAndValidationTest {
         assertThat(hasNotBlankAnnotation(FlashcardReviewRequestDTO::class, "quality")).isTrue()
         assertThat(hasNotBlankAnnotation(FolderRequestDTO::class, "name")).isTrue()
         assertThat(hasNotBlankAnnotation(ReviewUrlRequestDTO::class, "url")).isTrue()
+        assertThat(hasNotBlankAnnotation(FlashcardAudioRequestDTO::class, "provider")).isTrue()
+        assertThat(hasNotBlankAnnotation(FlashcardAudioRequestDTO::class, "fileId")).isTrue()
+        assertThat(hasNotBlankAnnotation(FlashcardAudioRequestDTO::class, "name")).isTrue()
+        assertThat(hasNotBlankAnnotation(FlashcardAudioRequestDTO::class, "mimeType")).isTrue()
     }
 
     @Test
     fun `optional request DTO fields do not declare NotBlank`() {
         assertThat(hasNotBlankAnnotation(FlashcardDeckRequestDTO::class, "description")).isFalse()
         assertThat(hasNotBlankAnnotation(FlashcardRequestDTO::class, "dueDate")).isFalse()
+        assertThat(hasNotBlankAnnotation(FlashcardRequestDTO::class, "audio")).isFalse()
+        assertThat(hasNotBlankAnnotation(FlashcardAudioRequestDTO::class, "sizeBytes")).isFalse()
     }
 
     @Test

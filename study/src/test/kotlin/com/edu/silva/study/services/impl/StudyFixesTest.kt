@@ -7,9 +7,11 @@ import com.edu.silva.study.domain.entities.Notes
 import com.edu.silva.study.infra.ai.GroqQuizClient
 import com.edu.silva.study.infra.config.RequestTimeZone
 import com.edu.silva.study.infra.config.UserContext
+import com.edu.silva.study.repositories.FlashcardAudioRepository
 import com.edu.silva.study.repositories.FlashcardDeckRepository
 import com.edu.silva.study.repositories.FlashcardRepository
 import com.edu.silva.study.repositories.NotesRepository
+import com.edu.silva.study.services.FlashcardAudioValidator
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -71,7 +73,12 @@ class StudyFixesTest {
         val card = Flashcard(id = cardId, front = "f", back = "b", userId = userId)
         Mockito.`when`(cardRepository.findByIdAndUserId(cardId, userId)).thenReturn(Optional.of(card))
         Mockito.`when`(cardRepository.save(card)).thenAnswer { it.arguments[0] as Flashcard }
-        val service = FlashcardServiceImpl(deckRepository, cardRepository)
+        val service = FlashcardServiceImpl(
+            deckRepository,
+            cardRepository,
+            Mockito.mock(FlashcardAudioRepository::class.java),
+            FlashcardAudioValidator()
+        )
 
         val reviewed = service.reviewCard(cardId, FlashcardReviewRequestDTO("good"))
 

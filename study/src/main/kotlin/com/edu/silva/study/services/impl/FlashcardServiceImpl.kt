@@ -1,18 +1,23 @@
 package com.edu.silva.study.services.impl
 
+import com.edu.silva.study.domain.dto.requests.FlashcardAudioRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardDeckRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardReviewRequestDTO
+import com.edu.silva.study.domain.dto.responses.FlashcardAudioResponseDTO
 import com.edu.silva.study.domain.dto.responses.FlashcardDeckResponseDTO
 import com.edu.silva.study.domain.dto.responses.FlashcardResponseDTO
 import com.edu.silva.study.domain.entities.Flashcard
+import com.edu.silva.study.domain.entities.FlashcardAudio
 import com.edu.silva.study.domain.entities.FlashcardDeck
 import com.edu.silva.study.infra.config.RequestTimeZone
 import com.edu.silva.study.infra.config.UserContext
 import com.edu.silva.study.infra.exceptions.EntityNotFoundException
 import com.edu.silva.study.infra.exceptions.InvalidRequestException
+import com.edu.silva.study.repositories.FlashcardAudioRepository
 import com.edu.silva.study.repositories.FlashcardDeckRepository
 import com.edu.silva.study.repositories.FlashcardRepository
+import com.edu.silva.study.services.FlashcardAudioValidator
 import com.edu.silva.study.services.FlashcardService
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
@@ -28,7 +33,9 @@ import kotlin.math.roundToInt
 @Transactional
 class FlashcardServiceImpl(
     private val deckRepository: FlashcardDeckRepository,
-    private val cardRepository: FlashcardRepository
+    private val cardRepository: FlashcardRepository,
+    private val audioRepository: FlashcardAudioRepository,
+    private val audioValidator: FlashcardAudioValidator
 ) : FlashcardService {
 
     override fun findAllDecks(page: Int, size: Int): Page<FlashcardDeckResponseDTO> {
@@ -83,27 +90,48 @@ class FlashcardServiceImpl(
     }
 
     override fun addCard(deckId: UUID?, request: FlashcardRequestDTO): FlashcardResponseDTO {
+        val userId = UserContext.getUser()
         val deck = findDeckEntity(deckId)
+        val audio = request.audio?.let(audioValidator::validate)
         val card = Flashcard(
             deck = deck,
             front = request.front,
             back = request.back,
-            userId = UserContext.getUser(),
+            userId = userId,
             dueDate = request.dueDate ?: Date(),
             intervalDays = 0,
             easeFactor = 2.5,
             repetitions = 0,
             lastReviewedAt = null
         )
-        return cardRepository.save(card).toResponse()
+        val saved = cardRepository.save(card)
+        if (audio != null) {
+            saved.audio = audioRepository.save(audio.toEntity(saved, userId))
+        }
+        return saved.toResponse()
     }
 
     override fun updateCard(id: UUID?, request: FlashcardRequestDTO): FlashcardResponseDTO {
+        val userId = UserContext.getUser()
         val card = findCardEntity(id)
+        val audio = request.audio?.let(audioValidator::validate)
         card.front = request.front
         card.back = request.back
         if (request.dueDate != null) card.dueDate = request.dueDate
-        return cardRepository.save(card).toResponse()
+        val saved = cardRepository.save(card)
+        if (audio != null) {
+            val existing = audioRepository.findByFlashcardIdAndUserId(saved.id!!, userId).orElse(null)
+            val entity = existing?.also {
+                it.provider = audio.provider
+                it.fileId = audio.fileId
+                it.name = audio.name
+                it.mimeType = audio.mimeType
+                it.sizeBytes = audio.sizeBytes
+                it.userId = userId
+            } ?: audio.toEntity(saved, userId)
+            saved.audio = audioRepository.save(entity)
+        }
+        return saved.toResponse()
     }
 
     override fun reviewCard(id: UUID?, request: FlashcardReviewRequestDTO): FlashcardResponseDTO {
@@ -135,6 +163,14 @@ class FlashcardServiceImpl(
 
     override fun deleteCard(id: UUID?) {
         cardRepository.delete(findCardEntity(id))
+    }
+
+    override fun removeCardAudio(id: UUID?) {
+        val card = findCardEntity(id)
+        val audio = audioRepository.findByFlashcardIdAndUserId(card.id!!, UserContext.getUser())
+            .orElseThrow { EntityNotFoundException("FlashcardAudio", id) }
+        card.audio = null
+        audioRepository.delete(audio)
     }
 
     private fun findDeckEntity(id: UUID?): FlashcardDeck {
@@ -180,7 +216,30 @@ class FlashcardServiceImpl(
             intervalDays = intervalDays,
             easeFactor = easeFactor,
             repetitions = repetitions,
-            lastReviewedAt = lastReviewedAt
+            lastReviewedAt = lastReviewedAt,
+            audio = audio?.toResponse()
+        )
+    }
+
+    private fun FlashcardAudioRequestDTO.toEntity(card: Flashcard, userId: UUID): FlashcardAudio {
+        return FlashcardAudio(
+            flashcard = card,
+            userId = userId,
+            provider = provider,
+            fileId = fileId,
+            name = name,
+            mimeType = mimeType,
+            sizeBytes = sizeBytes
+        )
+    }
+
+    private fun FlashcardAudio.toResponse(): FlashcardAudioResponseDTO {
+        return FlashcardAudioResponseDTO(
+            provider = provider,
+            fileId = fileId,
+            name = name,
+            mimeType = mimeType,
+            sizeBytes = sizeBytes
         )
     }
 }

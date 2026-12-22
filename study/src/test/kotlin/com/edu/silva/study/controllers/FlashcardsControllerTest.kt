@@ -1,11 +1,14 @@
 package com.edu.silva.study.controllers
 
+import com.edu.silva.study.domain.dto.requests.FlashcardAudioRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardDeckRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardRequestDTO
 import com.edu.silva.study.domain.dto.requests.FlashcardReviewRequestDTO
+import com.edu.silva.study.domain.dto.responses.FlashcardAudioResponseDTO
 import com.edu.silva.study.domain.dto.responses.FlashcardDeckResponseDTO
 import com.edu.silva.study.domain.dto.responses.FlashcardResponseDTO
 import com.edu.silva.study.infra.exceptions.GlobalExceptionsHandler
+import com.edu.silva.study.infra.exceptions.InvalidRequestException
 import com.edu.silva.study.services.FlashcardService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -41,7 +44,8 @@ class FlashcardsControllerTest {
     private fun card(
         id: UUID = UUID.randomUUID(),
         deckId: UUID? = UUID.randomUUID(),
-        dueDate: Date = Date(1_700_000_000_000)
+        dueDate: Date = Date(1_700_000_000_000),
+        audio: FlashcardAudioResponseDTO? = null
     ) = FlashcardResponseDTO(
         id = id,
         deckId = deckId,
@@ -51,7 +55,8 @@ class FlashcardsControllerTest {
         intervalDays = 1,
         easeFactor = 2.5,
         repetitions = 0,
-        lastReviewedAt = null
+        lastReviewedAt = null,
+        audio = audio
     )
 
     private fun deck(
@@ -411,5 +416,128 @@ class FlashcardsControllerTest {
         assertThat(dueArgument.time).isBetween(before.time, after.time)
         assertThat(invocation.arguments[1]).isEqualTo(0)
         assertThat(invocation.arguments[2]).isEqualTo(200)
+    }
+
+    @Test
+    fun `deleteCardAudio returns message and card links`() {
+        val id = UUID.randomUUID()
+
+        val body = controller.deleteCardAudio(id).body!!
+
+        assertThat(body.message).isEqualTo("Flashcard audio successfully removed")
+        assertThat(body.data).isNull()
+        assertThat(body.links)
+            .containsEntry("self", "/flashcards/cards/$id")
+            .containsEntry("edit", "/flashcards/cards/$id")
+            .containsEntry("delete", "/flashcards/cards/$id")
+        Mockito.verify(flashcardService).removeCardAudio(id)
+    }
+
+    @Test
+    fun `http card audio routes expose nested audio and map validation errors to 400`() {
+        val deckId = UUID.randomUUID()
+        val id = UUID.randomUUID()
+        val audio = FlashcardAudioResponseDTO(
+            provider = "GOOGLE_DRIVE",
+            fileId = "drive-file-1",
+            name = "aula.mp3",
+            mimeType = "audio/mpeg",
+            sizeBytes = 2048
+        )
+        val createdCard = card(id = id, deckId = deckId, audio = audio)
+        val validAudio = FlashcardAudioRequestDTO(
+            provider = "GOOGLE_DRIVE",
+            fileId = "drive-file-1",
+            name = "aula.mp3",
+            mimeType = "audio/mpeg",
+            sizeBytes = 2048
+        )
+        val invalidAudio = validAudio.copy(name = "video.mp4", mimeType = "video/mp4")
+        val validRequest = FlashcardRequestDTO("Frente", "Verso", audio = validAudio)
+        val invalidRequest = FlashcardRequestDTO("Frente", "Verso", audio = invalidAudio)
+        Mockito.`when`(flashcardService.addCard(deckId, validRequest)).thenReturn(createdCard)
+        Mockito.`when`(flashcardService.addCard(deckId, invalidRequest))
+            .thenThrow(InvalidRequestException("Audio MIME type must be one of: audio/mpeg"))
+        Mockito.`when`(flashcardService.updateCard(id, invalidRequest))
+            .thenThrow(InvalidRequestException("Audio MIME type must be one of: audio/mpeg"))
+        val client = webClient()
+
+        client.post().uri("/flashcards/decks/$deckId/cards")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(
+                """
+                {"front":"Frente","back":"Verso","audio":{
+                  "provider":"GOOGLE_DRIVE","fileId":"drive-file-1","name":"aula.mp3",
+                  "mimeType":"audio/mpeg","sizeBytes":2048
+                }}
+                """.trimIndent()
+            )
+            .exchange()
+            .expectStatus().isOk
+            .expectBody()
+            .jsonPath("$.message").isEqualTo("Flashcard successfully created")
+            .jsonPath("$.data.audio.provider").isEqualTo("GOOGLE_DRIVE")
+            .jsonPath("$.data.audio.fileId").isEqualTo("drive-file-1")
+            .jsonPath("$.data.audio.name").isEqualTo("aula.mp3")
+            .jsonPath("$.data.audio.mimeType").isEqualTo("audio/mpeg")
+            .jsonPath("$.data.audio.sizeBytes").isEqualTo(2048)
+
+        client.post().uri("/flashcards/decks/$deckId/cards")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(
+                """
+                {"front":"Frente","back":"Verso","audio":{
+                  "provider":"GOOGLE_DRIVE","fileId":"drive-file-1","name":"video.mp4",
+                  "mimeType":"video/mp4","sizeBytes":2048
+                }}
+                """.trimIndent()
+            )
+            .exchange()
+            .expectStatus().isBadRequest
+            .expectBody()
+            .jsonPath("$.message").isEqualTo("Audio MIME type must be one of: audio/mpeg")
+
+        client.put().uri("/flashcards/cards/$id")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(
+                """
+                {"front":"Frente","back":"Verso","audio":{
+                  "provider":"GOOGLE_DRIVE","fileId":"drive-file-1","name":"video.mp4",
+                  "mimeType":"video/mp4","sizeBytes":2048
+                }}
+                """.trimIndent()
+            )
+            .exchange()
+            .expectStatus().isBadRequest
+            .expectBody()
+            .jsonPath("$.message").isEqualTo("Audio MIME type must be one of: audio/mpeg")
+
+        client.delete().uri("/flashcards/cards/$id/audio").exchange()
+            .expectStatus().isOk
+            .expectBody()
+            .jsonPath("$.message").isEqualTo("Flashcard audio successfully removed")
+            .jsonPath("$.links.self").isEqualTo("/flashcards/cards/$id")
+
+        Mockito.verify(flashcardService).removeCardAudio(id)
+    }
+
+    @Test
+    fun `http update card without audio deserializes audio as null`() {
+        val id = UUID.randomUUID()
+        val card = card(id = id)
+        val expectedRequest = FlashcardRequestDTO("Nova frente", "Novo verso")
+        Mockito.`when`(flashcardService.updateCard(id, expectedRequest)).thenReturn(card)
+        val client = webClient()
+
+        client.put().uri("/flashcards/cards/$id")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body("""{"front":"Nova frente","back":"Novo verso"}""")
+            .exchange()
+            .expectStatus().isOk
+            .expectBody()
+            .jsonPath("$.message").isEqualTo("Flashcard successfully updated")
+
+        Mockito.verify(flashcardService).updateCard(id, expectedRequest)
+        assertThat(expectedRequest.audio).isNull()
     }
 }

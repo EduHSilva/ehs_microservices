@@ -4,10 +4,10 @@ Serviço do produto EHS Estudos, escrito em **Kotlin 2.3.21 / Spring Boot 4.2.0*
 
 ## Configuração
 
-- Porta: `9191`; banco `study` (PostgreSQL, Flyway `V1__init.sql` + `V2__flashcards.sql`, `ddl-auto=validate`); registrado no Eureka.
+- Porta: `9191`; banco `study` (PostgreSQL, Flyway `V1__init.sql` + `V2__flashcards.sql` + `V3__flashcard_audio.sql`, `ddl-auto=validate`); registrado no Eureka.
 - Swagger: `/study/swagger-ui/index.html` (via gateway) / docs `/v3/api-docs`.
 - Arquivo de configuração: `src/main/resources/application.yaml`.
-- Variáveis: `SPRING_DATASOURCE_*` (compose), `TASKS_SERVICE_URL` (padrão `http://localhost:8686`), `GROQ_API_KEY`, `GROQ_BASE_URL` (padrão `https://api.groq.com/openai/v1`), `ASSISTANT_MODEL` (padrão `openai/gpt-oss-120b`), `ASSISTANT_FALLBACK_MODEL`, `SERVER_URL` (Swagger no Eureka), `REVIEW_MAX_FILE_SIZE` (padrão `20MB`), `REVIEW_MAX_REQUEST_SIZE` (padrão `25MB`).
+- Variáveis: `SPRING_DATASOURCE_*` (compose), `TASKS_SERVICE_URL` (padrão `http://localhost:8686`), `GROQ_API_KEY`, `GROQ_BASE_URL` (padrão `https://api.groq.com/openai/v1`), `ASSISTANT_MODEL` (padrão `openai/gpt-oss-120b`), `ASSISTANT_FALLBACK_MODEL`, `SERVER_URL` (Swagger no Eureka), `REVIEW_MAX_FILE_SIZE` (padrão `20MB`), `REVIEW_MAX_REQUEST_SIZE` (padrão `25MB`), `FLASHCARD_AUDIO_MAX_SIZE_BYTES` (padrão `52428800`, 50 MB).
 - Identidade: `X-User-ID` injetado pelo gateway; fuso do cliente via `X-Time-Zone`/`RequestTimeZone` (usado em dashboard e vencimento de flashcards). Todas as queries são filtradas pelo usuário do token.
 
 ## Endpoints (prefixo externo `/study`)
@@ -40,6 +40,29 @@ Serviço do produto EHS Estudos, escrito em **Kotlin 2.3.21 / Spring Boot 4.2.0*
   - Outro valor → **400** `"Review quality must be 'again' or 'good'"`.
   - Datas calculadas no início do dia (`RequestTimeZone`).
 
+#### Áudio dos flashcards (metadados)
+
+O áudio é referenciado por metadados de um arquivo já existente no Google Drive do usuário; o `study` não recebe bytes, não faz upload nem guarda tokens de terceiros. Cada card tem no máximo um áudio (tabela `flashcard_audios`, 1:1 com `flashcards`, `ON DELETE CASCADE`; apagar card/áudio remove só a referência, nunca o arquivo no Drive).
+
+- Contrato JSON (camelCase, igual aos demais DTOs do módulo). Em `POST /study/flashcards/decks/{deckId}/cards` e `PUT /study/flashcards/cards/{id}`, o campo `audio` é opcional:
+  ```json
+  "audio": {
+    "provider": "GOOGLE_DRIVE",
+    "fileId": "id-do-arquivo-no-drive",
+    "name": "aula.mp3",
+    "mimeType": "audio/mpeg",
+    "sizeBytes": 2048
+  }
+  ```
+- Respostas que retornam cards (`GET .../cards`, `GET /study/flashcards/due`, `POST`/`PUT` e `review`) incluem `audio` com os mesmos campos, ou `null` quando o card não tem áudio.
+- Semântica de atualização: `PUT` sem `audio` (campo omitido ou `null`) **preserva** o áudio existente; `PUT` com `audio` **substitui** os metadados; envio do mesmo `audio` é idempotente. A remoção é explícita em `DELETE /study/flashcards/cards/{id}/audio` (resposta `DefaultResponse` com `data: null`; 404 se o card/áudio não for do usuário).
+- Validação (violação → **400** via `InvalidRequestException`; card/áudio de outro usuário → **404** via `findByIdAndUserId`):
+  - `provider`: normalizado `trim`/uppercase; apenas `GOOGLE_DRIVE`.
+  - `fileId` e `name`: obrigatórios, não vazios após `trim`, até 255 caracteres.
+  - `mimeType`: normalizado para minúsculas (parâmetros após `;` ignorados); whitelist somente áudio: `audio/mpeg`, `audio/mp3`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, `audio/ogg`, `audio/wav`, `audio/x-wav`, `audio/webm`, `audio/aac`, `audio/flac`, `audio/x-flac`.
+  - `sizeBytes`: inteiro > 0 e ≤ `FLASHCARD_AUDIO_MAX_SIZE_BYTES` (propriedade `study.flashcard-audio.max-size-bytes`; padrão `52428800` bytes = 50 MB).
+- LGPD: `db/lgpd_purge.sql` apaga também `flashcard_audios` do usuário (apenas metadados; arquivos externos não são tocados).
+
 ### Revisão ABNT e extração de documentos
 
 - `POST /study/review/analyze` — multipart com `file` obrigatório (PDF, DOCX, TXT/MD; `.doc` legado rejeitado; limite 20 MB no serviço).
@@ -54,7 +77,8 @@ Serviço do produto EHS Estudos, escrito em **Kotlin 2.3.21 / Spring Boot 4.2.0*
 ## Limitações conhecidas
 
 - DNS rebinding no extrator de URL (validação de IP e conexão em momentos diferentes) e ausência de rate limit nos endpoints de revisão/simulado.
-- Simulado sem histórico/tentativas persistidas; flashcards sem áudio (TODO); `Focus` sem delete.
+- Simulado sem histórico/tentativas persistidas; `Focus` sem delete.
+- Áudio dos flashcards guarda apenas metadados de referência ao Drive: não há upload, storage nem proxy de bytes no backend (o player busca o arquivo direto no Drive do usuário).
 - Sem `GROQ_API_KEY`, o simulado responde erro amigável.
 
 ## Testes

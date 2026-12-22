@@ -116,4 +116,10 @@ class FlashcardsController(
         service.deleteCard(id)
         return ResponseEntity.ok(DefaultResponse("Flashcard successfully deleted", null, "$BASE_URL/cards", id))
     }
+
+    @DeleteMapping("$BASE_URL/cards/{id}/audio")
+    fun deleteCardAudio(@PathVariable id: UUID): ResponseEntity<DefaultResponse<Void>> {
+        service.removeCardAudio(id)
+        return ResponseEntity.ok(DefaultResponse("Flashcard audio successfully removed", null, "$BASE_URL/cards", id))
+    }
 }
