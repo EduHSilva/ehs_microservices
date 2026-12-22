@@ -14,6 +14,7 @@ import com.edu.silva.budgets.infra.config.UserContext;
 import com.edu.silva.budgets.infra.exceptions.CustomExceptions;
 import com.edu.silva.budgets.repositories.BudgetRepository;
 import com.edu.silva.budgets.repositories.ClientRepository;
+import com.edu.silva.budgets.client.PaymentsClient;
 import com.edu.silva.budgets.services.impl.BudgetServiceImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +53,8 @@ class BudgetServiceImplCoverageTest {
     private ClientRepository clientRepository;
     @Mock
     private TenantFilter tenantFilter;
+    @Mock
+    private PaymentsClient paymentsClient;
 
     @InjectMocks
     private BudgetServiceImpl service;

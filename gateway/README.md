@@ -17,7 +17,7 @@ API gateway reativo (**Spring Cloud Gateway WebFlux**) e única porta de entrada
 
 1. Resolve o serviço pelo host da rota (`lb://budgets` → `budgets`) e calcula o caminho sem o prefixo do serviço.
 2. **Rotas internas**: qualquer caminho `/internal`, `/internal/**` ou que contenha `/internal/` retorna **404** no gateway, mesmo com token válido.
-3. **Rotas públicas** (sem JWT): `/ping` e `/ping/**`; endpoints públicos de auth (`/auth/login`, `/auth/register`, `/auth/apps/request`, `/auth/apps/confirm`, `/auth/password/forgot`, `/auth/password/reset`); `/confirm/**` (confirmação de cadastro); `/budgets/public/**` no serviço `budgets` (caminho externo `/budgets/budgets/public/**`); callback OAuth do Strava no serviço `fitness` (`/fitness/strava/callback`, prefixo removido para `/strava/callback`, e `/health/strava/callback` — somente o callback; `status/connect/sync/disconnect` seguem autenticados); todo o serviço `admin`; qualquer caminho contendo `swagger` ou iniciando em `/v3/api-docs`. Em rotas públicas, `X-User-ID`, `X-User-Roles` e `X-App-Scope` enviados pelo cliente são removidos.
+3. **Rotas públicas** (sem JWT): `/ping` e `/ping/**`; endpoints públicos de auth (`/auth/login`, `/auth/register`, `/auth/apps/request`, `/auth/apps/confirm`, `/auth/password/forgot`, `/auth/password/reset`); `/confirm/**` (confirmação de cadastro); `/budgets/public/**` no serviço `budgets` (caminho externo `/budgets/budgets/public/**`); callback OAuth do Strava no serviço `fitness` (`/fitness/strava/callback`, prefixo removido para `/strava/callback`, e `/health/strava/callback` — somente o callback; `status/connect/sync/disconnect` seguem autenticados); webhook do Stripe no serviço `payments` (`/payments/webhooks/stripe` e `/webhooks/stripe` — somente esse caminho; as demais rotas do `payments` seguem autenticadas e `/internal/**` continua bloqueado); todo o serviço `admin`; qualquer caminho contendo `swagger` ou iniciando em `/v3/api-docs`. Em rotas públicas, `X-User-ID`, `X-User-Roles` e `X-App-Scope` enviados pelo cliente são removidos.
 4. Demais rotas exigem `Authorization: Bearer <token>`; token ausente, inválido/expirado ou sem `sub` → **401**.
 5. **Escopo**:
    - Serviços com `AppScope` (`budgets`, `finances`, `study`, `fitness`): exige `aud` igual ao app e role permitida (`AppScope.allows`, com `ADMIN` passando em todos). Caso contrário → **403**.
@@ -25,7 +25,7 @@ API gateway reativo (**Spring Cloud Gateway WebFlux**) e única porta de entrada
    - `tasks` é compartilhado: aceita token de `BUDGETS` ou `STUDY` com a role correspondente e injeta `X-App-Scope` com o app do token; qualquer outro `aud`/role → **403**.
    - `assistant` só aceita token `FINANCES` com role `FINANCES` (ou `ADMIN`) e injeta `X-App-Scope=FINANCES`.
    - `notifications`: as rotas `/admin/**` (externas `/notifications/admin/**`) exigem a role `ADMIN`; as demais seguem só o JWT válido.
-   - `payments` não mapeia `AppScope`; hoje só possui o ping.
+   - `payments` não mapeia `AppScope` (intencional: o serviço é interno, chamado pelo `budgets` via `/internal/**`, e só recebe o webhook público do Stripe; não há endpoints de cliente direto).
 6. Injeta `X-User-ID` (subject), `X-User-Roles` (CSV) e `X-App-Scope` (quando aplicável), sobrescrevendo valores do cliente, e registra log de auditoria via `common.Logger`.
 
 ### Limitação conhecida de revogação
@@ -42,4 +42,4 @@ A rota `admin` é liberada sem autenticação no gateway (e o nginx de dev publi
 mvn -pl gateway -am test
 ```
 
-`JwtAuthFilterTest` cobre ordem do filtro, rotas públicas (incluindo o link público real do orçamento `/budgets/budgets/public/{token}` e o callback do Strava em `/fitness/strava/callback` e `/health/strava/callback`), remoção de headers forjados, escopos de `tasks`/`assistant`, bloqueio de `/internal/**`, 401/403, exigência de JWT/role nas demais rotas do Strava e injeção de identidade.
+`JwtAuthFilterTest` cobre ordem do filtro, rotas públicas (incluindo o link público real do orçamento `/budgets/budgets/public/{token}` e o callback do Strava em `/fitness/strava/callback` e `/health/strava/callback`), remoção de headers forjados, escopos de `tasks`/`assistant`, bloqueio de `/internal/**`, 401/403, exigência de JWT/role nas demais rotas do Strava e do `payments` (incluindo o webhook público só no serviço `payments`) e injeção de identidade.

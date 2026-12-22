@@ -16,4 +16,29 @@ public class CustomExceptions {
             super(String.format("Status inválido para %s: %s", enumName, value));
         }
     }
+
+    public static class BadRequestException extends RuntimeException {
+        public BadRequestException(String message) {
+            super(message);
+        }
+    }
+
+    public static class ConflictException extends RuntimeException {
+        public ConflictException(String message) {
+            super(message);
+        }
+    }
+
+    public static class PaymentIntegrationException extends RuntimeException {
+        private final int status;
+
+        public PaymentIntegrationException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+
+        public int getStatus() {
+            return status;
+        }
+    }
 }

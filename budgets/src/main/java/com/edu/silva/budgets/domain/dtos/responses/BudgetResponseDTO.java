@@ -4,11 +4,13 @@ import com.edu.silva.budgets.domain.dtos.ItemDTO;
 import com.edu.silva.budgets.domain.entities.Budget;
 import com.edu.silva.budgets.domain.entities.Item;
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
+import com.edu.silva.budgets.domain.enums.PaymentStatus;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -32,6 +34,10 @@ public class BudgetResponseDTO {
     private UUID approvalToken;
     private List<ItemDTO> items = new ArrayList<>();
     private double total;
+    private String paymentUrl;
+    private PaymentStatus paymentStatus = PaymentStatus.NONE;
+    private String paymentLinkId;
+    private Instant paidAt;
 
     public BudgetResponseDTO(Budget budget) {
         this.id = budget.getId();
@@ -43,6 +49,11 @@ public class BudgetResponseDTO {
         this.validate = budget.getValidate();
         this.createdDate = budget.getCreatedDate();
         this.approvalToken = budget.getApprovalToken();
+        this.paymentUrl = budget.getPaymentUrl();
+        this.paymentStatus = budget.getPaymentStatus() == null
+                ? PaymentStatus.NONE : budget.getPaymentStatus();
+        this.paymentLinkId = budget.getPaymentLinkId();
+        this.paidAt = budget.getPaidAt();
 
         if (budget.getClient() != null) {
             this.clientName = budget.getClient().getName();

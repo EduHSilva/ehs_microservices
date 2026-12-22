@@ -23,12 +23,12 @@ navegador / apps
       ├── study (9191)          notas, projetos, foco, flashcards SRS, ABNT, simulado
       ├── notifications (8484)  consumo de fila e envio de e-mails
       ├── fitness (9090, Go)    treinos, dieta, planos e vínculo aluno/profissional
-      └── payments (8282)       scaffold (sem integração de pagamento implementada)
+      └── payments (8282)       links de pagamento Stripe e webhook (orquestrado pelo budgets)
 
 service-discover (8761) <── registro Eureka de todos os serviços
 admin (9091)            <── Spring Boot Admin sobre o registro Eureka
 PostgreSQL 17 (dev 5433) / RabbitMQ 4 (5672, painel 15672)
-Integrações externas: Groq (assistant/study), SMTP Gmail (notifications), API de exercícios (fitness)
+Integrações externas: Groq (assistant/study), SMTP Gmail (notifications), API de exercícios (fitness), Stripe (payments)
 ```
 
 O `gateway` expõe cada serviço pelo prefixo do nome (`/users/**`, `/budgets/**`, `/finances/**`, `/assistant/**`, `/tasks/**`, `/study/**`, `/fitness/**`, `/notifications/**`, `/payments/**`) e remove o prefixo antes de encaminhar. Também existem aliases explícitos:
@@ -45,8 +45,8 @@ O `gateway` expõe cada serviço pelo prefixo do nome (`/users/**`, `/budgets/**
 | [`admin`](admin/README.md) | 9091 | — | Java / Spring Boot Admin | Painel de monitoramento das instâncias registradas |
 | [`gateway`](gateway/README.md) | 8080 | — | Java / Spring Cloud Gateway | Roteamento, autenticação JWT, escopo por app e CORS |
 | [`users`](users/README.md) | 8181 | `users` | Java | Cadastro/login, JWT, roles, empresas, links de acesso e perfis internos |
-| [`payments`](payments/README.md) | 8282 | `payments` | Java | Scaffold reservado; hoje só expõe ping |
-| [`budgets`](budgets/README.md) | 8383 | `budgets` | Java | Clientes, orçamentos, itens, aprovação pública e kanban |
+| [`payments`](payments/README.md) | 8282 | `payments` | Java | Links de pagamento Stripe, webhook e callback interno de status para o `budgets` |
+| [`budgets`](budgets/README.md) | 8383 | `budgets` | Java | Clientes, orçamentos, itens, aprovação pública, kanban e cobrança por link de pagamento |
 | [`notifications`](notifications/README.md) | 8484 | `notifications` | Java | Consumo da fila de e-mail, templates i18n, SMTP e histórico |
 | [`finances`](finances/README.md) | 8989 | `finances` | Java | Contas PF/PJ, compartilhamento, transações, importação, recorrências, cartões, metas e projeções |
 | [`assistant`](assistant/README.md) | 8787 | — | Java | Chat SSE somente leitura do Finanças via Groq (piloto) |
@@ -65,13 +65,15 @@ Os bancos são criados por [`init.sql`](init.sql) em volumes novos. O schema é 
 - RabbitMQ management (dev): `http://localhost:15672` (prefixo `/rabbitmq` via nginx)
 - PostgreSQL: `localhost:5433` (usuário/senha padrão de dev: `postgres`/`postgres`)
 - Swagger/OpenAPI (público via gateway): `/users/swagger-ui/index.html`, `/budgets/swagger-ui/index.html`, `/finances/swagger-ui/index.html`, `/tasks/swagger-ui/index.html`, `/study/swagger-ui/index.html`; no `fitness`: `/fitness/swagger/index.html`.
+- Webhook público do Stripe (via gateway): `POST /payments/webhooks/stripe`.
+- Geração de link de pagamento do orçamento (autenticada): `POST /budgets/budgets/{id}/payment-link`.
 
 ## Pré-requisitos
 
 - Docker + Docker Compose.
 - JDK 25+ para compilar/testar os módulos Java (o projeto tem target **25**; JDK 27 também compila). Configure o Project SDK e o Maven Runner do IntelliJ com um desses JDKs — não é necessário JDK 26.
 - Go 1.26+ apenas para desenvolver/testar o `fitness` fora do Docker.
-- Opcionais: chave da Groq (`GROQ_API_KEY`) para `assistant`/simulado do `study`; credenciais SMTP Gmail para envio real de e-mails; API de exercícios para o `fitness`.
+- Opcionais: chave da Groq (`GROQ_API_KEY`) para `assistant`/simulado do `study`; credenciais SMTP Gmail para envio real de e-mails; API de exercícios para o `fitness`; chaves do Stripe (`STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`) para cobrança por link nos orçamentos (sem elas o `payments` sobe e os endpoints de pagamento respondem 503).
 
 ## Rodando localmente
 
@@ -124,7 +126,7 @@ No IntelliJ, selecione o JDK 25+ como SDK do projeto e do Maven e rode os testes
 - O nginx de produção (`infra/nginx/prod/`) bloqueia `/admin`, `/rabbitmq`, `/actuator` e `/*/actuator` com 404; o acesso ao Spring Boot Admin e ao RabbitMQ é feito por túnel SSH (portas em `127.0.0.1`). Veja [`admin/README.md`](admin/README.md).
 - O nginx serve a landing em `/`, as páginas de conta em `/user/reset-password`, `/user/confirm/{uuid}` e `/user/app-access`, a política de privacidade em `/app/privacidade/` e as UIs dos produtos em `/app/*/`.
 - `scripts/deploy.sh` atualiza stacks remotas (`git pull --ff-only`, `docker compose pull`, `up -d --force-recreate`); `scripts/init-letsencrypt.sh` emite os certificados iniciais.
-- Variáveis obrigatórias em produção estão descritas em `.env.example`: `POSTGRES_PASSWORD`, `RABBITMQ_DEFAULT_USER/PASS`, `GHCR_IMAGE_PREFIX`, `SERVER_URL`, `API_SECURITY_TOKEN_SECRET`, `INTERNAL_TOKEN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
+- Variáveis obrigatórias em produção estão descritas em `.env.example`: `POSTGRES_PASSWORD`, `RABBITMQ_DEFAULT_USER/PASS`, `GHCR_IMAGE_PREFIX`, `SERVER_URL`, `API_SECURITY_TOKEN_SECRET`, `INTERNAL_TOKEN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`. Para pagamentos: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENTS_SERVICE_URL`, `BUDGETS_SERVICE_URL` e, opcionalmente, `BUDGETS_APPROVAL_PATH`/`STRIPE_API_BASE`; o webhook público a cadastrar no Stripe é `https://<domínio>/payments/webhooks/stripe`.
 
 ## Exclusão de dados (LGPD)
 
@@ -132,7 +134,7 @@ A purga completa por titular é manual e documentada em [`scripts/purge-user/REA
 
 ## Autenticação e escopo
 
-Resumo: o login (`POST /users/auth/login`) recebe `app` (`ADMIN`, `BUDGETS`, `FINANCES`, `STUDY`, `FITNESS`) e `role` opcional; o JWT resultante carrega `sub`, `aud`, `roles`, `iss=auth` e `ver` (`tokenVersion`). O gateway valida assinatura/expiração/emissor e injeta `X-User-ID`, `X-User-Roles` e, para `tasks`/`assistant`, `X-App-Scope`; exige `aud` e role compatíveis nos serviços com `AppScope` (`budgets`, `finances`, `study`, `fitness`) — `users` é exceção (o próprio serviço valida roles/admin) e `tasks`/`assistant` seguem escopos próprios. Rotas `/internal/**` nunca são expostas pelo gateway. Detalhes e limitações (como a janela de revogação de JWT fora do `users`) estão em [`regras-negocio.md`](regras-negocio.md) e [`gateway/README.md`](gateway/README.md).
+Resumo: o login (`POST /users/auth/login`) recebe `app` (`ADMIN`, `BUDGETS`, `FINANCES`, `STUDY`, `FITNESS`) e `role` opcional; o JWT resultante carrega `sub`, `aud`, `roles`, `iss=auth` e `ver` (`tokenVersion`). O gateway valida assinatura/expiração/emissor e injeta `X-User-ID`, `X-User-Roles` e, para `tasks`/`assistant`, `X-App-Scope`; exige `aud` e role compatíveis nos serviços com `AppScope` (`budgets`, `finances`, `study`, `fitness`) — `users` é exceção (o próprio serviço valida roles/admin) e `tasks`/`assistant` seguem escopos próprios. Rotas `/internal/**` nunca são expostas pelo gateway; a única rota pública do `payments` é o webhook do Stripe (`/payments/webhooks/stripe`). No fluxo de pagamento, o `budgets` orquestra: chama o `payments` por rota interna autenticada por `X-Internal-Token`, e o `payments` devolve a atualização de status ao `budgets` pelo mesmo segredo. Detalhes e limitações (como a janela de revogação de JWT fora do `users`) estão em [`regras-negocio.md`](regras-negocio.md) e [`gateway/README.md`](gateway/README.md).
 
 ## Documentação relacionada
 

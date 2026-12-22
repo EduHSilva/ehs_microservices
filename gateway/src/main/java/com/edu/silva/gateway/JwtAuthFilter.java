@@ -214,6 +214,11 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
                 && (path.equals("/budgets/public") || path.startsWith("/budgets/public/"))) {
             return true;
         }
+        // Webhook do Stripe: chamado pelo provedor sem JWT, somente no serviço payments.
+        if ("payments".equalsIgnoreCase(service)
+                && (path.equals("/webhooks/stripe") || path.equals("/payments/webhooks/stripe"))) {
+            return true;
+        }
         // Callback OAuth do Strava no fitness: o Strava redireciona o navegador
         // sem JWT. Vale para o discovery locator (/fitness/strava/callback) e
         // para a rota explícita (/health/strava/callback).

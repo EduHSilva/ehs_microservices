@@ -1,5 +1,6 @@
 package com.edu.silva.budgets.services;
 
+import com.edu.silva.budgets.domain.dtos.requests.InternalPaymentStatusRequestDTO;
 import com.edu.silva.budgets.domain.dtos.requests.NewBudgetRequestDTO;
 import com.edu.silva.budgets.domain.dtos.requests.UpdateBudgetRequestDTO;
 import com.edu.silva.budgets.domain.dtos.responses.BudgetResponseDTO;
@@ -21,4 +22,10 @@ public interface BudgetService {
 
     /** Aprova ou recusa o orçamento pelo token público. */
     BudgetResponseDTO decideByApprovalToken(UUID token, BudgetStatus decision);
+
+    /** Gera (ou reutiliza) o link de pagamento Stripe do orçamento do usuário autenticado. */
+    BudgetResponseDTO createPaymentLink(UUID id);
+
+    /** Callback interno do serviço payments para atualizar o status de pagamento. */
+    void updatePaymentStatus(InternalPaymentStatusRequestDTO request);
 }

@@ -1,6 +1,7 @@
 package com.edu.silva.budgets.domain.entities;
 
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
+import com.edu.silva.budgets.domain.enums.PaymentStatus;
 import jakarta.persistence.*;
 import jakarta.persistence.CascadeType;
 import lombok.AllArgsConstructor;
@@ -10,6 +11,7 @@ import lombok.ToString;
 import org.hibernate.annotations.*;
 
 import java.io.Serializable;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -65,4 +67,20 @@ public class Budget implements Serializable {
 
     @OneToMany(mappedBy = "budget", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Item> items = new ArrayList<>();
+
+    @Column(name = "payment_url", columnDefinition = "text")
+    private String paymentUrl;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", nullable = false, length = 20)
+    private PaymentStatus paymentStatus = PaymentStatus.NONE;
+
+    @Column(name = "payment_link_id")
+    private String paymentLinkId;
+
+    @Column(name = "payment_amount_cents")
+    private Long paymentAmountCents;
+
+    @Column(name = "paid_at")
+    private Instant paidAt;
 }

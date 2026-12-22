@@ -213,6 +213,69 @@ class JwtAuthFilterTest {
         assertThat(captured.get()).isNull();
     }
 
+    @Test
+    void shouldAllowStripeWebhookWithoutTokenOnPaymentsAndStripIdentity() {
+        MockServerWebExchange exchange = exchange(
+                "/payments/webhooks/stripe", "payments", null,
+                "X-User-ID", "forged", "X-User-Roles", "ADMIN", "X-App-Scope", "ADMIN");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isNull();
+    }
+
+    @Test
+    void shouldNotTreatStripeWebhookPathAsPublicOnAnotherService() {
+        MockServerWebExchange exchange = exchange("/payments/webhooks/stripe", "finances", null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldKeepNonWebhookPaymentsRouteProtected() {
+        MockServerWebExchange exchange = exchange("/payments/payment-links", "payments", null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldHidePaymentsInternalRoutesEvenWithValidToken() {
+        MockServerWebExchange exchange = exchange(
+                "/payments/internal/payment-links", "payments", "Bearer token");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(captured.get()).isNull();
+    }
+
     private MockServerWebExchange exchangeWithRouteId(
             String path, String service, String routeId, String authorization) {
         MockServerWebExchange exchange = MockServerWebExchange.from(

@@ -71,6 +71,16 @@ public class BudgetController {
         );
     }
 
+    @PostMapping("/budgets/{id}/payment-link")
+    public ResponseEntity<@NonNull DefaultResponse<BudgetResponseDTO>> createPaymentLink(
+            @PathVariable UUID id
+    ) {
+        BudgetResponseDTO dto = service.createPaymentLink(id);
+        return ResponseEntity.ok(
+                new DefaultResponse<>("Payment link successfully generated", dto, BASE_URL, id)
+        );
+    }
+
     @PutMapping("/budgets/{id}")
     public ResponseEntity<@NonNull DefaultResponse<BudgetResponseDTO>> update(
             @PathVariable UUID id,
