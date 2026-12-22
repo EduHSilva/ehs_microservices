@@ -1,0 +1,552 @@
+package com.edu.silva.payments.services;
+
+import com.edu.silva.payments.client.BudgetsClient;
+import com.edu.silva.payments.domain.dtos.BudgetPaymentCallbackRequest;
+import com.edu.silva.payments.domain.dtos.CreatePaymentLinkRequest;
+import com.edu.silva.payments.domain.dtos.PaymentLinkResponse;
+import com.edu.silva.payments.domain.entities.PaymentLink;
+import com.edu.silva.payments.domain.entities.PaymentWebhookEvent;
+import com.edu.silva.payments.domain.enums.PaymentLinkStatus;
+import com.edu.silva.payments.exceptions.PaymentExceptions;
+import com.edu.silva.payments.gateway.StripePaymentGateway;
+import com.edu.silva.payments.gateway.StripePaymentGateway.CreatePaymentLinkCommand;
+import com.edu.silva.payments.gateway.StripePaymentGateway.CreatedPaymentLink;
+import com.edu.silva.payments.gateway.StripePaymentGateway.StripeWebhookEvent;
+import com.edu.silva.payments.repositories.PaymentLinkRepository;
+import com.edu.silva.payments.repositories.PaymentWebhookEventRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class PaymentServiceTest {
+
+    @Mock
+    private PaymentLinkRepository paymentLinkRepository;
+    @Mock
+    private PaymentWebhookEventRepository webhookEventRepository;
+    @Mock
+    private StripePaymentGateway stripeGateway;
+    @Mock
+    private BudgetsClient budgetsClient;
+
+    private PaymentService service;
+    private UUID budgetId;
+    private UUID userId;
+
+    @BeforeEach
+    void setUp() {
+        service = new PaymentService(
+                paymentLinkRepository, webhookEventRepository, stripeGateway, budgetsClient);
+        budgetId = UUID.randomUUID();
+        userId = UUID.randomUUID();
+    }
+
+    private CreatePaymentLinkRequest validRequest() {
+        return new CreatePaymentLinkRequest(
+                budgetId,
+                userId,
+                UUID.randomUUID(),
+                "Cliente",
+                "cliente@example.com",
+                12345L,
+                "BRL",
+                "Orçamento",
+                "https://app.example.com/app/budgets/approval/token"
+        );
+    }
+
+    private PaymentLink existingLink(PaymentLinkStatus status) {
+        PaymentLink link = new PaymentLink();
+        link.setId(UUID.randomUUID());
+        link.setBudgetId(budgetId);
+        link.setUserId(userId);
+        link.setStripePaymentLinkId("plink_existing");
+        link.setUrl("https://checkout.stripe.com/c/pay/plink_existing");
+        link.setAmountCents(12345L);
+        link.setCurrency("BRL");
+        link.setStatus(status);
+        link.setCreatedDate(Instant.now());
+        return link;
+    }
+
+    private void stubSaveReturnsArgument() {
+        when(paymentLinkRepository.saveAndFlush(any(PaymentLink.class))).thenAnswer(invocation -> {
+            PaymentLink link = invocation.getArgument(0);
+            if (link.getId() == null) {
+                link.setId(UUID.randomUUID());
+            }
+            if (link.getCreatedDate() == null) {
+                link.setCreatedDate(Instant.now());
+            }
+            return link;
+        });
+    }
+
+    @Test
+    void shouldCreatePaymentLinkAndPersistActiveLink() {
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.PAID)).thenReturn(Optional.empty());
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.ACTIVE)).thenReturn(Optional.empty());
+        when(paymentLinkRepository.findByBudgetIdAndUserIdAndStatusIn(eq(budgetId), eq(userId), any()))
+                .thenReturn(List.of());
+        when(stripeGateway.createPaymentLink(any()))
+                .thenReturn(new CreatedPaymentLink("plink_new", "https://checkout.stripe.com/c/pay/plink_new"));
+        stubSaveReturnsArgument();
+
+        PaymentLinkResponse response = service.createPaymentLink(validRequest());
+
+        ArgumentCaptor<CreatePaymentLinkCommand> commandCaptor =
+                ArgumentCaptor.forClass(CreatePaymentLinkCommand.class);
+        verify(stripeGateway).createPaymentLink(commandCaptor.capture());
+        CreatePaymentLinkCommand command = commandCaptor.getValue();
+        assertThat(command.amountCents()).isEqualTo(12345L);
+        assertThat(command.currency()).isEqualTo("BRL");
+        assertThat(command.productName()).isEqualTo("Orçamento");
+        assertThat(command.productDescription()).isEqualTo("Pagamento de orçamento");
+        assertThat(command.returnUrl()).isEqualTo("https://app.example.com/app/budgets/approval/token");
+
+        ArgumentCaptor<PaymentLink> linkCaptor = ArgumentCaptor.forClass(PaymentLink.class);
+        verify(paymentLinkRepository).saveAndFlush(linkCaptor.capture());
+        PaymentLink saved = linkCaptor.getValue();
+        assertThat(saved.getBudgetId()).isEqualTo(budgetId);
+        assertThat(saved.getUserId()).isEqualTo(userId);
+        assertThat(saved.getStatus()).isEqualTo(PaymentLinkStatus.ACTIVE);
+        assertThat(saved.getCurrency()).isEqualTo("BRL");
+        assertThat(saved.getStripePaymentLinkId()).isEqualTo("plink_new");
+        assertThat(saved.getUrl()).isEqualTo("https://checkout.stripe.com/c/pay/plink_new");
+        assertThat(saved.getAmountCents()).isEqualTo(12345L);
+
+        assertThat(response.stripePaymentLinkId()).isEqualTo("plink_new");
+        assertThat(response.url()).isEqualTo("https://checkout.stripe.com/c/pay/plink_new");
+        assertThat(response.status()).isEqualTo("ACTIVE");
+        assertThat(response.createdAt()).isNotNull();
+    }
+
+    @Test
+    void shouldNormalizeCurrencyDescriptionAndTrimStrings() {
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.PAID)).thenReturn(Optional.empty());
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.ACTIVE)).thenReturn(Optional.empty());
+        when(paymentLinkRepository.findByBudgetIdAndUserIdAndStatusIn(eq(budgetId), eq(userId), any()))
+                .thenReturn(List.of());
+        when(stripeGateway.createPaymentLink(any()))
+                .thenReturn(new CreatedPaymentLink("plink_new", "https://pay.example.com/plink_new"));
+        stubSaveReturnsArgument();
+
+        CreatePaymentLinkRequest request = new CreatePaymentLinkRequest(
+                budgetId, userId, null, "  Cliente  ", "  cliente@example.com  ", 999L, "brl",
+                "   ", "  https://app.example.com/return  ");
+
+        service.createPaymentLink(request);
+
+        ArgumentCaptor<CreatePaymentLinkCommand> commandCaptor =
+                ArgumentCaptor.forClass(CreatePaymentLinkCommand.class);
+        verify(stripeGateway).createPaymentLink(commandCaptor.capture());
+        assertThat(commandCaptor.getValue().currency()).isEqualTo("BRL");
+        assertThat(commandCaptor.getValue().productName()).isEqualTo("Orçamento");
+        assertThat(commandCaptor.getValue().returnUrl()).isEqualTo("https://app.example.com/return");
+
+        ArgumentCaptor<PaymentLink> linkCaptor = ArgumentCaptor.forClass(PaymentLink.class);
+        verify(paymentLinkRepository).saveAndFlush(linkCaptor.capture());
+        assertThat(linkCaptor.getValue().getClientName()).isEqualTo("Cliente");
+        assertThat(linkCaptor.getValue().getClientEmail()).isEqualTo("cliente@example.com");
+    }
+
+    @Test
+    void shouldReturnExistingActiveLinkIdempotently() {
+        PaymentLink active = existingLink(PaymentLinkStatus.ACTIVE);
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.PAID)).thenReturn(Optional.empty());
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.ACTIVE)).thenReturn(Optional.of(active));
+
+        PaymentLinkResponse response = service.createPaymentLink(validRequest());
+
+        assertThat(response.id()).isEqualTo(active.getId());
+        assertThat(response.stripePaymentLinkId()).isEqualTo("plink_existing");
+        assertThat(response.url()).isEqualTo(active.getUrl());
+        verifyNoInteractions(stripeGateway, budgetsClient);
+        verify(paymentLinkRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void shouldRejectCreationWhenBudgetAlreadyPaid() {
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.PAID))
+                .thenReturn(Optional.of(existingLink(PaymentLinkStatus.PAID)));
+
+        assertThatThrownBy(() -> service.createPaymentLink(validRequest()))
+                .isInstanceOf(PaymentExceptions.ConflictException.class);
+
+        verifyNoInteractions(stripeGateway, budgetsClient);
+    }
+
+    @Test
+    void shouldDeactivatePreviousCanceledAndExpiredLinksBestEffortBeforeCreatingNew() {
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.PAID)).thenReturn(Optional.empty());
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.ACTIVE)).thenReturn(Optional.empty());
+        PaymentLink canceled = existingLink(PaymentLinkStatus.CANCELED);
+        PaymentLink expired = existingLink(PaymentLinkStatus.EXPIRED);
+        expired.setStripePaymentLinkId("plink_expired");
+        when(paymentLinkRepository.findByBudgetIdAndUserIdAndStatusIn(eq(budgetId), eq(userId), any()))
+                .thenReturn(List.of(canceled, expired));
+        doThrow(new PaymentExceptions.PaymentGatewayException("já inativo"))
+                .when(stripeGateway).deactivatePaymentLink("plink_existing");
+        when(stripeGateway.createPaymentLink(any()))
+                .thenReturn(new CreatedPaymentLink("plink_new", "https://pay.example.com/plink_new"));
+        stubSaveReturnsArgument();
+
+        PaymentLinkResponse response = service.createPaymentLink(validRequest());
+
+        verify(stripeGateway).deactivatePaymentLink("plink_existing");
+        verify(stripeGateway).deactivatePaymentLink("plink_expired");
+        assertThat(response.stripePaymentLinkId()).isEqualTo("plink_new");
+    }
+
+    @Test
+    void shouldPropagateGatewayNotConfiguredWithoutPersisting() {
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.PAID)).thenReturn(Optional.empty());
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
+                budgetId, userId, PaymentLinkStatus.ACTIVE)).thenReturn(Optional.empty());
+        when(paymentLinkRepository.findByBudgetIdAndUserIdAndStatusIn(eq(budgetId), eq(userId), any()))
+                .thenReturn(List.of());
+        when(stripeGateway.createPaymentLink(any()))
+                .thenThrow(new PaymentExceptions.PaymentGatewayNotConfiguredException("Stripe não configurado"));
+
+        assertThatThrownBy(() -> service.createPaymentLink(validRequest()))
+                .isInstanceOf(PaymentExceptions.PaymentGatewayNotConfiguredException.class);
+
+        verify(paymentLinkRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void shouldRejectMissingRequiredFields() {
+        assertThatThrownBy(() -> service.createPaymentLink(null))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                null, userId, null, null, null, 100L, "BRL", null, null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, null, null, null, null, 100L, "BRL", null, null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+    }
+
+    @Test
+    void shouldRejectNonPositiveAmountAndUnsupportedCurrency() {
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, null, null, null, "BRL", null, null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, null, null, 0L, "BRL", null, null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, null, null, -10L, "BRL", null, null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, null, null, 100L, " ", null, null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, null, null, 100L, "USD", null, null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+    }
+
+    @Test
+    void shouldRejectInvalidLengthsAndReturnUrl() {
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, "x".repeat(256), null, 100L, "BRL", null, null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, null, "x".repeat(256), 100L, "BRL", null, null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, null, null, 100L, "BRL", "x".repeat(251), null)))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, null, null, 100L, "BRL", null, "ftp://example.com")))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.createPaymentLink(new CreatePaymentLinkRequest(
+                budgetId, userId, null, null, null, 100L, "BRL", null, "not a url")))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+    }
+
+    @Test
+    void shouldReturnLatestLinkStatus() {
+        PaymentLink link = existingLink(PaymentLinkStatus.PAID);
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdOrderByCreatedDateDesc(budgetId, userId))
+                .thenReturn(Optional.of(link));
+
+        PaymentLinkResponse response = service.getCurrentPaymentLink(budgetId, userId);
+
+        assertThat(response.stripePaymentLinkId()).isEqualTo("plink_existing");
+        assertThat(response.status()).isEqualTo("PAID");
+    }
+
+    @Test
+    void shouldReturnNotFoundWhenBudgetHasNoLink() {
+        when(paymentLinkRepository.findFirstByBudgetIdAndUserIdOrderByCreatedDateDesc(budgetId, userId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getCurrentPaymentLink(budgetId, userId))
+                .isInstanceOf(PaymentExceptions.NotFoundException.class);
+    }
+
+    @Test
+    void shouldRejectGetWithoutIds() {
+        assertThatThrownBy(() -> service.getCurrentPaymentLink(null, userId))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        assertThatThrownBy(() -> service.getCurrentPaymentLink(budgetId, null))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+    }
+
+    private StripeWebhookEvent paidEvent(String eventType, String paymentLinkId, Long amount, String currency) {
+        return new StripeWebhookEvent(
+                "evt_1", eventType, paymentLinkId, "paid", amount, currency, "complete");
+    }
+
+    private void stubEvent(StripeWebhookEvent event) {
+        when(stripeGateway.verifyAndParseWebhook("payload", "sig")).thenReturn(event);
+    }
+
+    private void stubEventSave() {
+        when(webhookEventRepository.saveAndFlush(any(PaymentWebhookEvent.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void shouldIgnoreDuplicateWebhookEvent() {
+        stubEvent(paidEvent("checkout.session.completed", "plink_existing", 12345L, "brl"));
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(true);
+
+        service.handleWebhook("payload", "sig");
+
+        verifyNoInteractions(paymentLinkRepository, budgetsClient);
+        verify(webhookEventRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void shouldRecordAndIgnoreUnhandledEventType() {
+        stubEvent(new StripeWebhookEvent("evt_1", "payment_intent.created",
+                null, null, null, null, null));
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        ArgumentCaptor<PaymentWebhookEvent> captor = ArgumentCaptor.forClass(PaymentWebhookEvent.class);
+        verify(webhookEventRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getEventId()).isEqualTo("evt_1");
+        verifyNoInteractions(paymentLinkRepository, budgetsClient);
+    }
+
+    @Test
+    void shouldRecordAndIgnoreCompletedCheckoutWhenNotPaid() {
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_1", "checkout.session.completed", "plink_existing", "unpaid",
+                12345L, "brl", "complete");
+        stubEvent(event);
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+        verifyNoInteractions(paymentLinkRepository, budgetsClient);
+    }
+
+    @Test
+    void shouldRecordAndIgnoreEventWithoutPaymentLink() {
+        stubEvent(paidEvent("checkout.session.completed", null, 12345L, "brl"));
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+        verifyNoInteractions(paymentLinkRepository, budgetsClient);
+    }
+
+    @Test
+    void shouldRecordAndIgnoreUnknownPaymentLink() {
+        stubEvent(paidEvent("checkout.session.completed", "plink_unknown", 12345L, "brl"));
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_unknown"))
+                .thenReturn(Optional.empty());
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+        verify(paymentLinkRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(budgetsClient);
+    }
+
+    @Test
+    void shouldIgnoreEventWithMismatchedAmount() {
+        PaymentLink link = existingLink(PaymentLinkStatus.ACTIVE);
+        stubEvent(paidEvent("checkout.session.completed", "plink_existing", 999L, "brl"));
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        assertThat(link.getStatus()).isEqualTo(PaymentLinkStatus.ACTIVE);
+        verify(paymentLinkRepository, never()).saveAndFlush(any());
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+        verifyNoInteractions(budgetsClient);
+    }
+
+    @Test
+    void shouldIgnoreEventWithMismatchedCurrency() {
+        PaymentLink link = existingLink(PaymentLinkStatus.ACTIVE);
+        stubEvent(paidEvent("checkout.session.completed", "plink_existing", 12345L, "usd"));
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        assertThat(link.getStatus()).isEqualTo(PaymentLinkStatus.ACTIVE);
+        verify(paymentLinkRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(budgetsClient);
+    }
+
+    @Test
+    void shouldMarkPaidAndNotifyBudgetsOnPaidCheckoutCompleted() {
+        PaymentLink link = existingLink(PaymentLinkStatus.ACTIVE);
+        stubEvent(paidEvent("checkout.session.completed", "plink_existing", 12345L, "brl"));
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        when(paymentLinkRepository.saveAndFlush(link)).thenReturn(link);
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        assertThat(link.getStatus()).isEqualTo(PaymentLinkStatus.PAID);
+        assertThat(link.getPaidAt()).isNotNull();
+        ArgumentCaptor<BudgetPaymentCallbackRequest> callbackCaptor =
+                ArgumentCaptor.forClass(BudgetPaymentCallbackRequest.class);
+        verify(budgetsClient).notifyPaymentStatus(callbackCaptor.capture());
+        BudgetPaymentCallbackRequest callback = callbackCaptor.getValue();
+        assertThat(callback.budgetId()).isEqualTo(budgetId);
+        assertThat(callback.paymentLinkId()).isEqualTo("plink_existing");
+        assertThat(callback.paymentStatus()).isEqualTo("PAID");
+        assertThat(callback.paidAt()).isEqualTo(link.getPaidAt().toString());
+
+        ArgumentCaptor<PaymentWebhookEvent> eventCaptor = ArgumentCaptor.forClass(PaymentWebhookEvent.class);
+        verify(webhookEventRepository).saveAndFlush(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().getEventId()).isEqualTo("evt_1");
+        assertThat(eventCaptor.getValue().getEventType()).isEqualTo("checkout.session.completed");
+    }
+
+    @Test
+    void shouldMarkPaidOnAsyncPaymentSucceeded() {
+        PaymentLink link = existingLink(PaymentLinkStatus.ACTIVE);
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_1", "checkout.session.async_payment_succeeded", "plink_existing",
+                "paid", 12345L, "brl", "complete");
+        stubEvent(event);
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        when(paymentLinkRepository.saveAndFlush(link)).thenReturn(link);
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        assertThat(link.getStatus()).isEqualTo(PaymentLinkStatus.PAID);
+        verify(budgetsClient).notifyPaymentStatus(any());
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+    }
+
+    @Test
+    void shouldNotRecordEventOrFailLinkWhenBudgetsCallbackFails() {
+        PaymentLink link = existingLink(PaymentLinkStatus.ACTIVE);
+        stubEvent(paidEvent("checkout.session.completed", "plink_existing", 12345L, "brl"));
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        when(paymentLinkRepository.saveAndFlush(link)).thenReturn(link);
+        doThrow(new PaymentExceptions.BudgetCallbackException("HTTP 500"))
+                .when(budgetsClient).notifyPaymentStatus(any());
+
+        assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                .isInstanceOf(PaymentExceptions.BudgetCallbackException.class);
+
+        assertThat(link.getStatus()).isEqualTo(PaymentLinkStatus.PAID);
+        verify(paymentLinkRepository).saveAndFlush(link);
+        verify(webhookEventRepository, never()).saveAndFlush(any());
+        verify(budgetsClient).notifyPaymentStatus(any());
+    }
+
+    @Test
+    void shouldRetryCallbackIdempotentlyWithoutDowngradingOrRecreatingLink() {
+        PaymentLink link = existingLink(PaymentLinkStatus.PAID);
+        Instant paidAt = Instant.parse("2026-01-10T12:00:00Z");
+        link.setPaidAt(paidAt);
+        stubEvent(paidEvent("checkout.session.completed", "plink_existing", 12345L, "brl"));
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        verify(paymentLinkRepository, never()).saveAndFlush(any(PaymentLink.class));
+        ArgumentCaptor<BudgetPaymentCallbackRequest> captor =
+                ArgumentCaptor.forClass(BudgetPaymentCallbackRequest.class);
+        verify(budgetsClient).notifyPaymentStatus(captor.capture());
+        assertThat(captor.getValue().paidAt()).isEqualTo(paidAt.toString());
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+    }
+
+    @Test
+    void shouldRejectWebhookEventWithoutIdOrType() {
+        stubEvent(new StripeWebhookEvent(" ", "checkout.session.completed",
+                "plink_existing", "paid", 12345L, "brl", "complete"));
+
+        assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                .isInstanceOf(PaymentExceptions.InvalidWebhookPayloadException.class);
+
+        verifyNoInteractions(paymentLinkRepository, webhookEventRepository, budgetsClient);
+    }
+
+    @Test
+    void shouldPropagateInvalidSignatureAndNotTouchStorage() {
+        when(stripeGateway.verifyAndParseWebhook("payload", "bad"))
+                .thenThrow(new PaymentExceptions.InvalidWebhookSignatureException("Assinatura inválida"));
+
+        assertThatThrownBy(() -> service.handleWebhook("payload", "bad"))
+                .isInstanceOf(PaymentExceptions.InvalidWebhookSignatureException.class);
+
+        verifyNoInteractions(paymentLinkRepository, webhookEventRepository, budgetsClient);
+    }
+
+}

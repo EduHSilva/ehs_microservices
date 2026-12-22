@@ -10,6 +10,7 @@ import com.edu.silva.budgets.infra.config.UserContext;
 import com.edu.silva.budgets.infra.exceptions.CustomExceptions;
 import com.edu.silva.budgets.repositories.BudgetRepository;
 import com.edu.silva.budgets.repositories.ClientRepository;
+import com.edu.silva.budgets.client.PaymentsClient;
 import com.edu.silva.budgets.services.impl.BudgetServiceImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +37,8 @@ class BudgetServiceImplTest {
     private ClientRepository clientRepository;
     @Mock
     private TenantFilter tenantFilter;
+    @Mock
+    private PaymentsClient paymentsClient;
 
     private BudgetServiceImpl service;
     private UUID userId;
@@ -45,7 +48,9 @@ class BudgetServiceImplTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-        service = new BudgetServiceImpl(repository, clientRepository, tenantFilter);
+        service = new BudgetServiceImpl(
+                repository, clientRepository, tenantFilter, paymentsClient,
+                "https://app.example.com", "/app/budgets/approval/");
 
         userId = UUID.randomUUID();
         budgetId = UUID.randomUUID();

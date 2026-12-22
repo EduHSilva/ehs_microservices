@@ -1,8 +1,10 @@
 package com.edu.silva.budgets.domain.entities;
 
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
+import com.edu.silva.budgets.domain.enums.PaymentStatus;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 
@@ -60,5 +62,27 @@ class BudgetTest {
         assertThat(budget.getUserId()).isEqualTo(userId);
         assertThat(budget.getKanbanOrder()).isEqualTo(2);
         assertThat(budget.getApprovalToken()).isEqualTo(approvalToken);
+        assertThat(budget.getPaymentStatus()).isEqualTo(PaymentStatus.NONE);
+        assertThat(budget.getPaymentUrl()).isNull();
+        assertThat(budget.getPaymentLinkId()).isNull();
+        assertThat(budget.getPaymentAmountCents()).isNull();
+        assertThat(budget.getPaidAt()).isNull();
+    }
+
+    @Test
+    void shouldExposePaymentFields() {
+        Instant paidAt = Instant.parse("2026-01-10T12:00:00Z");
+        Budget budget = new Budget();
+        budget.setPaymentUrl("https://checkout.stripe.com/c/pay/plink_1");
+        budget.setPaymentStatus(PaymentStatus.PAID);
+        budget.setPaymentLinkId("plink_1");
+        budget.setPaymentAmountCents(2550L);
+        budget.setPaidAt(paidAt);
+
+        assertThat(budget.getPaymentUrl()).isEqualTo("https://checkout.stripe.com/c/pay/plink_1");
+        assertThat(budget.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(budget.getPaymentLinkId()).isEqualTo("plink_1");
+        assertThat(budget.getPaymentAmountCents()).isEqualTo(2550L);
+        assertThat(budget.getPaidAt()).isEqualTo(paidAt);
     }
 }

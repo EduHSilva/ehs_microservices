@@ -177,6 +177,12 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
+
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN obrigatória}
+      BUDGETS_SERVICE_URL: ${BUDGETS_SERVICE_URL:-http://budgets:8383}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_API_BASE: ${STRIPE_API_BASE:-}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8282/actuator/health"]
       interval: 20s
@@ -212,6 +218,9 @@ services:
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
       SERVER_URL: ${SERVER_URL:?SERVER_URL obrigatória}
+      BUDGETS_APPROVAL_PATH: ${BUDGETS_APPROVAL_PATH:-/app/budgets/approval/}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN obrigatória}
+      PAYMENTS_SERVICE_URL: ${PAYMENTS_SERVICE_URL:-http://payments:8282}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8383/actuator/health"]
       interval: 20s

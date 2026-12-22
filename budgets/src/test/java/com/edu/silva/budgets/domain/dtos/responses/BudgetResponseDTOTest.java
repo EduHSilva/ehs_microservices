@@ -4,8 +4,10 @@ import com.edu.silva.budgets.domain.entities.Budget;
 import com.edu.silva.budgets.domain.entities.Client;
 import com.edu.silva.budgets.domain.entities.Item;
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
+import com.edu.silva.budgets.domain.enums.PaymentStatus;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,6 +35,12 @@ class BudgetResponseDTOTest {
         budget.setStatus(BudgetStatus.DRAFT);
         budget.setValidate(1);
         budget.setClient(client);
+        Instant paidAt = Instant.parse("2026-01-10T12:00:00Z");
+        budget.setPaymentStatus(PaymentStatus.PAID);
+        budget.setPaymentUrl("https://checkout.stripe.com/c/pay/plink_123");
+        budget.setPaymentLinkId("plink_123");
+        budget.setPaymentAmountCents(2550L);
+        budget.setPaidAt(paidAt);
         budget.getItems().add(item1);
         budget.getItems().add(item2);
 
@@ -45,6 +53,10 @@ class BudgetResponseDTOTest {
         assertThat(dto.getClient()).isEqualTo(client.getId().toString());
         assertThat(dto.getItems()).hasSize(2);
         assertThat(dto.getTotal()).isEqualTo(25.5);
+        assertThat(dto.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(dto.getPaymentUrl()).isEqualTo("https://checkout.stripe.com/c/pay/plink_123");
+        assertThat(dto.getPaymentLinkId()).isEqualTo("plink_123");
+        assertThat(dto.getPaidAt()).isEqualTo(paidAt);
     }
 
     @Test
@@ -59,5 +71,9 @@ class BudgetResponseDTOTest {
         assertThat(dto.getClient()).isNull();
         assertThat(dto.getItems()).isEmpty();
         assertThat(dto.getTotal()).isZero();
+        assertThat(dto.getPaymentStatus()).isEqualTo(PaymentStatus.NONE);
+        assertThat(dto.getPaymentUrl()).isNull();
+        assertThat(dto.getPaymentLinkId()).isNull();
+        assertThat(dto.getPaidAt()).isNull();
     }
 }

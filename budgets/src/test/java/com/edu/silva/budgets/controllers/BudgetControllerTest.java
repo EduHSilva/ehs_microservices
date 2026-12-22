@@ -58,6 +58,15 @@ class BudgetControllerTest {
         return dto;
     }
 
+    private BudgetResponseDTO paymentDto(UUID id, BudgetStatus status) {
+        BudgetResponseDTO dto = budgetDto(id, status);
+        dto.setPaymentStatus(com.edu.silva.budgets.domain.enums.PaymentStatus.PENDING);
+        dto.setPaymentUrl("https://checkout.stripe.com/c/pay/plink_123");
+        dto.setPaymentLinkId("plink_123");
+        dto.setPaidAt(null);
+        return dto;
+    }
+
     @Test
     void shouldListBudgetsWithPaginationLinks() {
         UUID id = UUID.randomUUID();
@@ -177,6 +186,53 @@ class BudgetControllerTest {
     }
 
     @Test
+    void shouldGeneratePaymentLink() {
+        UUID id = UUID.randomUUID();
+        when(service.createPaymentLink(id)).thenReturn(paymentDto(id, BudgetStatus.APPROVED));
+
+        client.post()
+                .uri("/budgets/" + id + "/payment-link")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Payment link successfully generated")
+                .jsonPath("$.data.id").isEqualTo(id.toString())
+                .jsonPath("$.data.paymentStatus").isEqualTo("PENDING")
+                .jsonPath("$.data.paymentUrl").isEqualTo("https://checkout.stripe.com/c/pay/plink_123")
+                .jsonPath("$.data.paymentLinkId").isEqualTo("plink_123");
+
+        verify(service).createPaymentLink(id);
+    }
+
+    @Test
+    void shouldReturnConflictWhenPaymentLinkIsNotAllowed() {
+        UUID id = UUID.randomUUID();
+        when(service.createPaymentLink(id))
+                .thenThrow(new CustomExceptions.ConflictException("Orçamento já pago"));
+
+        client.post()
+                .uri("/budgets/" + id + "/payment-link")
+                .exchange()
+                .expectStatus().isEqualTo(409)
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Orçamento já pago");
+    }
+
+    @Test
+    void shouldReturnBadGatewayWhenPaymentsServiceFails() {
+        UUID id = UUID.randomUUID();
+        when(service.createPaymentLink(id))
+                .thenThrow(new CustomExceptions.PaymentIntegrationException(502, "Falha ao gerar link de pagamento"));
+
+        client.post()
+                .uri("/budgets/" + id + "/payment-link")
+                .exchange()
+                .expectStatus().isEqualTo(502)
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Falha ao gerar link de pagamento");
+    }
+
+    @Test
     void shouldUpdateBudget() {
         UUID id = UUID.randomUUID();
         UpdateBudgetRequestDTO request = new UpdateBudgetRequestDTO(
@@ -214,7 +270,7 @@ class BudgetControllerTest {
     void shouldGetBudgetByPublicApprovalToken() {
         UUID token = UUID.randomUUID();
         when(service.findByApprovalToken(token))
-                .thenReturn(budgetDto(UUID.randomUUID(), BudgetStatus.WAITING));
+                .thenReturn(paymentDto(UUID.randomUUID(), BudgetStatus.WAITING));
 
         client.get()
                 .uri("/budgets/public/" + token)
@@ -222,9 +278,32 @@ class BudgetControllerTest {
                 .expectStatus().isOk()
                 .expectBody()
                 .jsonPath("$.message").isEqualTo("Budget successfully retrieved")
-                .jsonPath("$.data.status").isEqualTo("WAITING");
+                .jsonPath("$.data.status").isEqualTo("WAITING")
+                .jsonPath("$.data.paymentStatus").isEqualTo("PENDING")
+                .jsonPath("$.data.paymentUrl").isEqualTo("https://checkout.stripe.com/c/pay/plink_123")
+                .jsonPath("$.data.paymentLinkId").isEqualTo("plink_123");
 
         verify(service).findByApprovalToken(token);
+    }
+
+    @Test
+    void shouldExposePaidFieldsInPublicDecisionResponse() {
+        UUID token = UUID.randomUUID();
+        PublicBudgetDecisionRequestDTO request = new PublicBudgetDecisionRequestDTO(BudgetStatus.APPROVED);
+        BudgetResponseDTO dto = paymentDto(UUID.randomUUID(), BudgetStatus.APPROVED);
+        dto.setPaymentStatus(com.edu.silva.budgets.domain.enums.PaymentStatus.PAID);
+        dto.setPaidAt(java.time.Instant.parse("2026-01-10T12:00:00Z"));
+        when(service.decideByApprovalToken(token, BudgetStatus.APPROVED)).thenReturn(dto);
+
+        client.post()
+                .uri("/budgets/public/" + token + "/decision")
+                .body(request)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.data.paymentStatus").isEqualTo("PAID")
+                .jsonPath("$.data.paymentUrl").isEqualTo("https://checkout.stripe.com/c/pay/plink_123")
+                .jsonPath("$.data.paidAt").isEqualTo("2026-01-10T12:00:00Z");
     }
 
     @Test

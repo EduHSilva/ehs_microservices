@@ -26,6 +26,8 @@ public class SecurityConfiguration {
             "/ping",
             // Link de aprovação enviado ao cliente: autenticação é o token da URL.
             "/budgets/public/**",
+            // Serviço-a-serviço: o InternalTokenFilter valida X-Internal-Token.
+            "/internal/**",
             "/actuator/**",
             "/v3/api-docs/**",
             "/swagger-ui.html",
@@ -34,13 +36,16 @@ public class SecurityConfiguration {
     };
 
     private final GatewayAuthenticationFilter gatewayAuthenticationFilter;
+    private final InternalTokenFilter internalTokenFilter;
     private final ObjectMapper objectMapper;
 
     public SecurityConfiguration(
             GatewayAuthenticationFilter gatewayAuthenticationFilter,
+            InternalTokenFilter internalTokenFilter,
             ObjectMapper objectMapper
     ) {
         this.gatewayAuthenticationFilter = gatewayAuthenticationFilter;
+        this.internalTokenFilter = internalTokenFilter;
         this.objectMapper = objectMapper;
     }
 
@@ -59,6 +64,7 @@ public class SecurityConfiguration {
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint((request, response, authException) ->
                                 writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "Não autenticado")))
+                .addFilterBefore(internalTokenFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(gatewayAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }

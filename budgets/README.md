@@ -1,12 +1,12 @@
 # Budgets
 
-Serviço do produto EHS Orçamentos: clientes, orçamentos com itens, aprovação por link público e pipeline kanban.
+Serviço do produto EHS Orçamentos: clientes, orçamentos com itens, aprovação por link público, pipeline kanban e cobrança por **link de pagamento Stripe** (orquestrada pelo `budgets`).
 
 ## Configuração
 
 - Porta: `8383`; banco `budgets` (PostgreSQL, Flyway, `ddl-auto=validate`); registrado no Eureka; RabbitMQ configurado.
 - Swagger: `/budgets/swagger-ui/index.html` (via gateway) / docs `/v3/api-docs`.
-- Segurança stateless: rotas privadas exigem `X-User-ID` (UUID válido; ausência/inválido → 400/401) injetado pelo gateway; isolamento por tenant com filtro Hibernate `userFilter` + queries `findByIdAndUserId` e `@SQLRestriction` para soft delete. Públicas: `/ping`, `/budgets/public/**`, actuator, Swagger/docs e `/error`.
+- Segurança stateless: rotas privadas exigem `X-User-ID` (UUID válido; ausência/inválido → 400/401) injetado pelo gateway; isolamento por tenant com filtro Hibernate `userFilter` + queries `findByIdAndUserId` e `@SQLRestriction` para soft delete. Públicas: `/ping`, `/budgets/public/**`, actuator, Swagger/docs e `/error`. Rotas `/internal/**` não passam pelo gateway e exigem `X-Internal-Token` igual a `INTERNAL_TOKEN` (comparação em tempo constante; ausente/errado/blank → 403).
 - Todas as rotas abaixo são internas; pelo gateway recebem o prefixo `/budgets` (ex.: `GET /budgets/budgets` externo).
 
 ## Endpoints
@@ -20,6 +20,21 @@ Serviço do produto EHS Orçamentos: clientes, orçamentos com itens, aprovaçã
   Transições permitidas: `DRAFT → WAITING/SEND`; `SEND → WAITING/APPROVED/DENY`; `WAITING → APPROVED/DENY`; `APPROVED → WORKING`; `WORKING → DONE`; `CANCEL`/`DELETED` a partir de qualquer estado; estados terminais (`DONE`, `CANCEL`, `DENY`, `DELETED`) não voltam.
 - `GET /budgets/public/{token}` — leitura pública do orçamento pelo `approvalToken`, sem JWT. Caminho externo no gateway: `/budgets/budgets/public/{token}`.
 - `POST /budgets/public/{token}/decision` — decisão pública `{ "status": "APPROVED" | "DENY" }`, validando a transição; externo `/budgets/budgets/public/{token}/decision`. Também sem JWT e sem filtro de tenant (autenticado pelo token da URL).
+- `POST /budgets/{id}/payment-link` — privado, dono do orçamento (`findByIdAndUserId`; inexistente/de outro usuário → 404; externo `/budgets/budgets/{id}/payment-link`). Gera/reaproveita o link de pagamento Stripe do orçamento:
+  - Elegível apenas em `APPROVED` ou `WORKING` (demais status → 409); orçamento já `PAID` → 409.
+  - O valor é o total do orçamento (mesmo cálculo do `BudgetResponseDTO`), convertido de reais para centavos com `HALF_UP`; total nulo/zero/negativo → 400.
+  - Se `paymentStatus=PENDING` e já existe `paymentUrl`, devolve o DTO atual sem chamar o `payments` (idempotente). Se houver link `PAID` no `payments` → 409.
+  - Chama o `payments` em `POST {PAYMENTS_SERVICE_URL}/internal/payment-links` com `X-Internal-Token`, enviando orçamento, usuário, `approvalToken`, nome/e-mail do cliente, valor em centavos, `BRL`, descrição (título) e `returnUrl` = URL pública da página de aprovação (`SERVER_URL` + `BUDGETS_APPROVAL_PATH` + token).
+  - Persiste `payment_url`, `payment_status=PENDING`, `payment_link_id` e `payment_amount_cents` e devolve o DTO atualizado.
+  - Falha de configuração/indisponibilidade do `payments` → 503; erro do `payments`/resposta inválida → 502, sem vazar detalhes internos.
+
+### Callback interno de pagamento
+
+- `POST /internal/budgets/payment-status` (não exposto pelo gateway; chamado pelo `payments`) — corpo `{ "budgetId": uuid, "paymentLinkId": string?, "paymentStatus": "PENDING"|"PAID"|"CANCELED"|"EXPIRED", "paidAt": instant? }`.
+  - Exige `X-Internal-Token`; orçamento inexistente → 404; status inválido/`NONE` → 400.
+  - Se o orçamento já tem `paymentLinkId` diferente do enviado, o evento é considerado obsoleto e ignorado com 200.
+  - `PAID` é terminal: não rebaixa status e é idempotente (200); define `paidAt` se ausente, preservando o enviado ou usando o instante atual. Alterações de status não mudam o `status` do orçamento (kanban) nem a URL/link/valor.
+  - Resposta mínima (`200` com mensagem de confirmação).
 
 ### Clientes
 
@@ -34,9 +49,18 @@ Serviço do produto EHS Orçamentos: clientes, orçamentos com itens, aprovaçã
 
 ## DTO de resposta
 
-`BudgetResponseDTO`: `id`, `title`, `description`, `terms`, `status`, `observations`, `validate`, `createdDate`, `clientName`, `client` (id), `approvalToken`, `items`, `total`.
+`BudgetResponseDTO`: `id`, `title`, `description`, `terms`, `status`, `observations`, `validate`, `createdDate`, `clientName`, `client` (id), `approvalToken`, `items`, `total`, `paymentUrl` (nullable), `paymentStatus`, `paymentLinkId` (nullable), `paidAt` (nullable).
+
+### Pagamento
+
+- `PaymentStatus`: `NONE` (padrão), `PENDING`, `PAID`, `CANCELED`, `EXPIRED` — persistido em `payment_status` (migration `V2__payment.sql`), exposto nos DTOs privado e público. `PUT /budgets/{id}` preserva os campos de pagamento; soft delete e isolamento por tenant continuam valendo.
+- O `budgets` é o orquestrador: o frontend só chama o endpoint privado do orçamento e lê `paymentUrl`/`paymentStatus`/`paidAt` no DTO; o link público também reflete o estado de pagamento.
 
 ## Limitações conhecidas
+
+- Geração de link exige `PAYMENTS_SERVICE_URL` e `INTERNAL_TOKEN` alinhados com o `payments`; sem as chaves Stripe no `payments` o endpoint responde 503.
+- Não há expiração automática do link de pagamento nem cancelamento manual pelo usuário; o status é atualizado pelo webhook do Stripe via callback interno.
+- O `returnUrl` padrão aponta para a página pública de aprovação do frontend (`BUDGETS_APPROVAL_PATH`, padrão `/app/budgets/approval/`); ajuste conforme o domínio/rotas do web.
 
 - O link público (`approvalToken`) não expira nem rotaciona e não há rate limit específico nas rotas públicas.
 - `ClientProducer`, `broker.queue.email.name=default.email` e `server.url=http://localhost:4001` são configuração legada não usada pelo fluxo atual.

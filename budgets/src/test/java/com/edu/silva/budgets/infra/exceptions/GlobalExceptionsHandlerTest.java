@@ -87,4 +87,43 @@ class GlobalExceptionsHandlerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getMessage()).isEqualTo("falha inesperada");
     }
+
+    @Test
+    void shouldHandleBadRequestAsBadRequest() {
+        ResponseEntity<DefaultResponse<Void>> response =
+                handler.handleBadRequest(new CustomExceptions.BadRequestException("total zero"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getMessage()).isEqualTo("total zero");
+    }
+
+    @Test
+    void shouldHandleConflictAsConflict() {
+        ResponseEntity<DefaultResponse<Void>> response =
+                handler.handleConflict(new CustomExceptions.ConflictException("orçamento já pago"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getMessage()).isEqualTo("orçamento já pago");
+    }
+
+    @Test
+    void shouldHandlePaymentIntegrationStatus() {
+        ResponseEntity<DefaultResponse<Void>> serviceUnavailable =
+                handler.handlePaymentIntegration(
+                        new CustomExceptions.PaymentIntegrationException(503, "indisponível"));
+        ResponseEntity<DefaultResponse<Void>> badGateway =
+                handler.handlePaymentIntegration(
+                        new CustomExceptions.PaymentIntegrationException(502, "falha"));
+        ResponseEntity<DefaultResponse<Void>> fallback =
+                handler.handlePaymentIntegration(
+                        new CustomExceptions.PaymentIntegrationException(200, "status inválido"));
+
+        assertThat(serviceUnavailable.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(badGateway.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(fallback.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(serviceUnavailable.getBody()).isNotNull();
+        assertThat(serviceUnavailable.getBody().getMessage()).isEqualTo("indisponível");
+    }
 }

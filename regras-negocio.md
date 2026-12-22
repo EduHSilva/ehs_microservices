@@ -76,10 +76,12 @@
   service devolve (e altera) somente tarefas com o `source` correspondente. Origem no
   token de outra aplicação → 403; tarefa de outra origem → 404.
 - Rotas `/internal/**` são bloqueadas no gateway com 404, mesmo com token válido. As
-  consultas internas `fitness -> users` (`/internal/profiles*`) e `assistant -> finances`
-  (`/internal/assistant/**`) usam o segredo compartilhado `X-Internal-Token` e nunca são
-  expostas ao cliente; o `finances` também consulta `/internal/profiles` do `users` para
-  vincular convites a contas existentes.
+  consultas internas `fitness -> users` (`/internal/profiles*`), `assistant -> finances`
+  (`/internal/assistant/**`), `budgets -> payments` (`/internal/payment-links`) e
+  `payments -> budgets` (`/internal/budgets/payment-status`) usam o segredo compartilhado
+  `X-Internal-Token` (comparação em tempo constante; ausente/errado/blank → 403, falha
+  fechada) e nunca são expostas ao cliente; o `finances` também consulta
+  `/internal/profiles` do `users` para vincular convites a contas existentes.
 - No `fitness`, o gateway garante apenas `aud` + role `HEALTH_*`; o serviço valida o
   vínculo aluno ↔ profissional, o domínio (treinos vs dieta) e o modo somente leitura do
   aluno.
@@ -137,9 +139,19 @@
   injetado pelo gateway (saúde, Swagger e docs são públicas). Exceção: `/budgets/public/**`
   no serviço — caminho externo `/budgets/budgets/public/**` no gateway — (leitura e decisão
   do orçamento) é autenticada pelo token da URL, não pelo usuário: não aplica o filtro de
-  tenant e o gateway libera o caminho sem JWT. Os demais serviços de produto aplicam o
+  tenant e o gateway libera o caminho sem JWT. O callback `/internal/budgets/payment-status`
+  dispensa `X-User-ID` mas exige `X-Internal-Token` (o gateway bloqueia `/internal/**`). Os demais serviços de produto aplicam o
   mesmo requisito por filtro próprio. Em todos, a porta do serviço não pode ser publicada
   no host (só via gateway).
+
+## 5.1 Pagamentos (Orçamentos)
+
+- **Budgets orquestra**: o frontend só fala com o `budgets`. `POST /budgets/{id}/payment-link` (privado, dono do orçamento; outro usuário/inexistente → 404) gera/reaproveita o link de pagamento no `payments`; o `payments` cria o Payment Link no Stripe e expõe apenas rotas internas + o webhook público `POST /payments/webhooks/stripe` (no gateway, somente esse caminho do serviço `payments` é público).
+- Elegibilidade: apenas orçamentos `APPROVED` ou `WORKING` (demais → 409), total > 0 em BRL (zero/negativo/nulo → 400) e ainda não `PAID` (→ 409). Com `paymentStatus=PENDING` e `paymentUrl` presente, a chamada é idempotente e devolve o link atual; no `payments`, link `ACTIVE` do orçamento é reaproveitado e `PAID` → 409.
+- Status de pagamento (`PaymentStatus`): `NONE` (padrão), `PENDING`, `PAID`, `CANCELED`, `EXPIRED`; expostos no DTO privado e público (`paymentUrl`, `paymentStatus`, `paymentLinkId`, `paidAt`). O status do orçamento no kanban não é alterado pelo pagamento.
+- O webhook do Stripe valida `Stripe-Signature` (400 inválida, 503 sem segredo configurado), é idempotente por `event_id` e só marca `PAID` em `checkout.session.completed` pago ou `async_payment_succeeded`, conferindo valor/moeda quando presentes. Só depois de notificar o `budgets` com sucesso o evento é gravado como processado; falha no callback devolve 500 para o Stripe reenviar.
+- O callback interno ao `budgets` (`POST /internal/budgets/payment-status`, `X-Internal-Token`) ignora link obsoleto (200), trata `PAID` como terminal (sem downgrade, idempotente) e não altera `BudgetStatus`, URL ou valor.
+- Segurança/LGPD: nenhum dado de cartão é armazenado ou trafegado (checkout hospedado pelo Stripe); apenas metadados/status/URL/valor e ids de eventos ficam no banco. Segredos, tokens, URLs de pagamento e valores nunca entram em log, OpenAPI ou mensagens de erro; falhas de integração respondem 502/503 genéricos. Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o `payments` sobe normalmente, mas geração de link/webhook respondem 503.
 
 ## 6. Exclusão de dados
 
