@@ -17,7 +17,7 @@
     <name>admin</name>
 
     <properties>
-        <java.version>21</java.version>
+        <java.version>25</java.version>
         <spring-boot-admin.version>4.2.0</spring-boot-admin.version>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
     </properties>
