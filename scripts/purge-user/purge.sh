@@ -12,6 +12,7 @@ Uso: purge.sh --user <uuid> --email <email> --scope <escopo> (--dry-run | --yes)
 Escopos:
   all       módulos + notificações + conta (users por último)
   budgets   somente budgets
+  payments  somente payments (links de pagamento do budgets)
   finances  somente finances (aborta se o titular tem conta com membro ATIVO)
   study     study + tasks
   fitness   fitness (banco health)
@@ -69,8 +70,9 @@ if [[ ! "$USER_ID" =~ ^[0-9a-fA-F-]{36}$ ]]; then
 fi
 
 case "$SCOPE" in
-    all) DBS=(finances budgets study tasks health notifications users) ;;
+    all) DBS=(finances budgets payments study tasks health notifications users) ;;
     budgets) DBS=(budgets) ;;
+    payments) DBS=(payments) ;;
     finances) DBS=(finances) ;;
     study) DBS=(study tasks) ;;
     fitness) DBS=(health) ;;

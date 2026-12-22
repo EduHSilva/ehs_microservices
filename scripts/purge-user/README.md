@@ -26,19 +26,21 @@ COMMIT;  -- ou ROLLBACK no dry-run
 
 | Escopo | Bancos |
 | --- | --- |
-| `all` | `finances` → `budgets` → `study` → `tasks` → `health` → `notifications` → `users` |
+| `all` | `finances` → `budgets` → `payments` → `study` → `tasks` → `health` → `notifications` → `users` |
 | `budgets` | `budgets` |
+| `payments` | `payments` (links de pagamento do budgets) |
 | `finances` | `finances` |
 | `study` | `study` + `tasks` (não há task sem study) |
 | `fitness` | `health` |
 
-`users` sempre por último quando incluído. `payments` não armazena dados de usuário hoje.
+`users` sempre por último quando incluído.
 
 Ordem interna (respeita as FKs):
 
 | Banco | Tabelas |
 | --- | --- |
 | `budgets` | `item` → `budgets` → `clients` |
+| `payments` | `payment_links` (`payment_webhook_events` não tem dados do titular) |
 | `finances` | `transaction_import_audit` → `goal_contribution` → `"transaction"` → `recurrences` → `credit_card` → `monthly_goal` → `category` → `finance_account_member` → `finance_account` → `user_preference` |
 | `study` | `notes` → `project_stages` → `project_versions` → `projects` → `folders` → `focus_sessions` → `flashcards` → `flashcard_decks` |
 | `tasks` | `task_completions` → `tasks` |
@@ -49,6 +51,7 @@ Ordem interna (respeita as FKs):
 Regras de escopo por tabela:
 
 - budgets: orçamentos/itens do usuário e também os de clientes dele; `clients` só por `user_id`.
+- payments: apenas `payment_links` por `user_id` (inclui metadados do cliente do orçamento); não há dados de cartão.
 - finances: transações/recorrências/cartões/metas da conta própria **ou** do usuário; categorias
   só por `user_id`; membros por `user_id`, e-mail ou conta própria.
 - health: treinos/refeições do usuário como aluno **ou** autor; vínculos
