@@ -1,0 +1,1 @@
+DELETE FROM users WHERE column_name IN ('user_id', 'owner_id');

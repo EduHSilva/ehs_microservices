@@ -212,4 +212,365 @@ class JwtAuthFilterTest {
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(captured.get()).isNull();
     }
+
+    private MockServerWebExchange exchangeWithRouteId(
+            String path, String service, String routeId, String authorization) {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get(path)
+                        .header(HttpHeaders.AUTHORIZATION, authorization)
+                        .build());
+        Route route = mock(Route.class);
+        when(route.getUri()).thenReturn(URI.create("lb://" + service));
+        when(route.getId()).thenReturn(routeId);
+        exchange.getAttributes().put(GATEWAY_ROUTE_ATTR, route);
+        return exchange;
+    }
+
+    @Test
+    void shouldReturnUnauthorizedWhenAuthorizationHeaderDoesNotUseBearer() {
+        MockServerWebExchange exchange = exchange(
+                "/finances/expenses", "finances", "Basic dXNlcjpwYXNz");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldReturnUnauthorizedWhenTokenIsInvalid() {
+        MockServerWebExchange exchange = exchange("/finances/expenses", "finances", "Bearer token");
+        when(jwtUtil.validateToken("token")).thenReturn(null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldReturnUnauthorizedWhenSubjectIsNull() {
+        MockServerWebExchange exchange = exchange("/finances/expenses", "finances", "Bearer token");
+        stubToken("token", null, List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldReturnUnauthorizedWhenSubjectIsBlank() {
+        MockServerWebExchange exchange = exchange("/finances/expenses", "finances", "Bearer token");
+        stubToken("token", "   ", List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldAllowPublicLoginWhenServicePrefixIsStripped() {
+        MockServerWebExchange exchange = exchange(
+                "/users/auth/login", "users", null,
+                "X-User-ID", "forged");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID")).isNull();
+    }
+
+    @Test
+    void shouldAllowPingWithoutTokenAndStripIdentityHeaders() {
+        MockServerWebExchange exchange = exchange(
+                "/payments/ping", "payments", null,
+                "X-Forwarded-For", "203.0.113.10, 10.0.0.1",
+                "X-User-ID", "forged",
+                "X-User-Roles", "ADMIN",
+                "X-App-Scope", "ADMIN");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isNull();
+    }
+
+    @Test
+    void shouldAllowApiDocsWithoutToken() {
+        MockServerWebExchange exchange = exchange("/users/v3/api-docs", "users", null);
+
+        filter.filter(exchange, ex -> Mono.empty()).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+    }
+
+    @Test
+    void shouldAllowSwaggerUiWithoutToken() {
+        MockServerWebExchange exchange = exchange(
+                "/users/swagger-ui/index.html", "users", null);
+
+        filter.filter(exchange, ex -> Mono.empty()).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+    }
+
+    @Test
+    void shouldAllowAdminServiceWithoutToken() {
+        MockServerWebExchange exchange = exchange(
+                "/admin/metrics", "admin", null,
+                "X-User-ID", "forged", "X-User-Roles", "ADMIN");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID")).isNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-Roles")).isNull();
+    }
+
+    @Test
+    void shouldRequireTokenForPublicSegmentOnNonBudgetsService() {
+        MockServerWebExchange exchange = exchange(
+                "/finances/public/abc-token", "finances", null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldAllowFitnessUserWithMatchingAudienceAndRole() {
+        MockServerWebExchange exchange = exchange(
+                "/fitness/workouts", "fitness", "Bearer token",
+                "X-App-Scope", "ADMIN", "X-User-ID", "forged");
+        stubToken("token", "user-id", List.of("HEALTH_USER"), List.of("FITNESS"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isEqualTo("user-id");
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isEqualTo("HEALTH_USER");
+        assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isNull();
+    }
+
+    @Test
+    void shouldAllowAdminRoleForAnyAppScope() {
+        MockServerWebExchange exchange = exchange(
+                "/finances/expenses", "finances", "Bearer token");
+        stubToken("token", "user-id", List.of("ADMIN"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-Roles"))
+                .isEqualTo("ADMIN");
+    }
+
+    @Test
+    void shouldForbidWhenAudienceIsNull() {
+        MockServerWebExchange exchange = exchange(
+                "/finances/expenses", "finances", "Bearer token");
+        stubToken("token", "user-id", List.of("FINANCES"), null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldAllowSharedTasksWithStudyScopeHeader() {
+        MockServerWebExchange exchange = exchange("/tasks", "tasks", "Bearer token");
+        stubToken("token", "user-id", List.of("STUDY"), List.of("STUDY"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isEqualTo("STUDY");
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isEqualTo("user-id");
+    }
+
+    @Test
+    void shouldAllowAssistantWithFinancesTokenAndSetScopeHeader() {
+        MockServerWebExchange exchange = exchange(
+                "/assistant/chat", "assistant", "Bearer token");
+        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isEqualTo("FINANCES");
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isEqualTo("FINANCES");
+    }
+
+    @Test
+    void shouldForbidAssistantWithNonFinancesToken() {
+        MockServerWebExchange exchange = exchange(
+                "/assistant/chat", "assistant", "Bearer token");
+        stubToken("token", "user-id", List.of("STUDY"), List.of("STUDY"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldForbidNotificationsAdminWithoutAdminRole() {
+        MockServerWebExchange exchange = exchange(
+                "/notifications/admin/logs", "notifications", "Bearer token");
+        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldAllowNotificationsAdminWithAdminRole() {
+        MockServerWebExchange exchange = exchange(
+                "/notifications/admin/logs", "notifications", "Bearer token");
+        stubToken("token", "user-id", List.of("ADMIN"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID"))
+                .isEqualTo("user-id");
+    }
+
+    @Test
+    void shouldDetectNotificationsRouteByRouteId() {
+        MockServerWebExchange exchange = exchangeWithRouteId(
+                "/reports/admin/logs", "reports", "notifications", "Bearer token");
+        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldAllowServiceRootPathWithValidToken() {
+        MockServerWebExchange exchange = exchange("/finances", "finances", "Bearer token");
+        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID"))
+                .isEqualTo("user-id");
+    }
+
+    @Test
+    void shouldHidePrefixedInternalPathWithoutToken() {
+        MockServerWebExchange exchange = exchange(
+                "/finances/internal/report", "finances", null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldHideInternalRootPathWithoutToken() {
+        MockServerWebExchange exchange = exchange("/internal", "users", null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(captured.get()).isNull();
+    }
 }
