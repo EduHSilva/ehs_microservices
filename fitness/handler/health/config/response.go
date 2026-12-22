@@ -2,6 +2,7 @@ package config
 
 import (
 	"health/schemas/config"
+	"math"
 	"time"
 )
 
@@ -22,19 +23,26 @@ func ConvertUserConfigToUserConfigResponse(userConfig *config.UserConfig, locale
 }
 
 type HistoryResponse struct {
-	ID        uint    `json:"id"`
-	EventDate string  `json:"eventDate"`
-	Creatine  bool    `json:"creatine"`
-	Cardio    float64 `json:"cardio"`
-	Trained   bool    `json:"trained"`
+	ID        uint   `json:"id"`
+	EventDate string `json:"eventDate"`
+	Creatine  bool   `json:"creatine"`
+	// Cardio is the displayed total: manualCardio + stravaCardio.
+	Cardio       float64 `json:"cardio"`
+	ManualCardio float64 `json:"manualCardio"`
+	StravaCardio float64 `json:"stravaCardio"`
+	Trained      bool    `json:"trained"`
 }
 
 func ConvertHistoryToHistoryResponse(history *config.History) HistoryResponse {
+	manual := history.Cardio
+	strava := history.StravaCardio
 	return HistoryResponse{
-		ID:        history.ID,
-		EventDate: time.Time(history.EventDate).Format("2006-01-02"),
-		Creatine:  history.Creatine,
-		Cardio:    history.Cardio,
-		Trained:   history.Trained,
+		ID:           history.ID,
+		EventDate:    time.Time(history.EventDate).Format("2006-01-02"),
+		Creatine:     history.Creatine,
+		Cardio:       math.Round((manual+strava)*100) / 100,
+		ManualCardio: manual,
+		StravaCardio: strava,
+		Trained:      history.Trained,
 	}
 }

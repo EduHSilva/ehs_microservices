@@ -8,7 +8,9 @@ DECLARE
     v_missing text;
     v_children text;
     v_covered text[] := ARRAY['exercises', 'exercise_workouts', 'foods', 'histories',
-                              'load_changes', 'meal_foods', 'meals', 'student_professionals',
+                              'load_changes', 'meal_foods', 'meals', 'strava_activities',
+                              'strava_connections', 'strava_oauth_states',
+                              'student_professionals',
                               'training_plan_phase_workouts', 'training_plan_phases',
                               'training_plans', 'user_configs', 'workout_logs', 'workouts'];
 BEGIN
@@ -115,6 +117,18 @@ BEGIN
     DELETE FROM histories WHERE user_id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES ('histories', v_count);
+
+    DELETE FROM strava_activities WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('strava_activities', v_count);
+
+    DELETE FROM strava_oauth_states WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('strava_oauth_states', v_count);
+
+    DELETE FROM strava_connections WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('strava_connections', v_count);
 
     DELETE FROM load_changes
      WHERE student_id = p_user_id OR author_id = p_user_id;

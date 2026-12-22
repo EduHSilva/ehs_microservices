@@ -214,6 +214,13 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
                 && (path.equals("/budgets/public") || path.startsWith("/budgets/public/"))) {
             return true;
         }
+        // Callback OAuth do Strava no fitness: o Strava redireciona o navegador
+        // sem JWT. Vale para o discovery locator (/fitness/strava/callback) e
+        // para a rota explícita (/health/strava/callback).
+        if ("fitness".equalsIgnoreCase(service)
+                && (path.equals("/strava/callback") || path.equals("/health/strava/callback"))) {
+            return true;
+        }
         if ("admin".equalsIgnoreCase(service)) {
             return true;
         }

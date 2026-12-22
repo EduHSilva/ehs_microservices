@@ -377,6 +377,119 @@ class JwtAuthFilterTest {
     }
 
     @Test
+    void shouldAllowFitnessStravaCallbackViaDiscoveryPrefixWithoutToken() {
+        MockServerWebExchange exchange = exchange(
+                "/fitness/strava/callback?code=abc&state=xyz", "fitness", null,
+                "X-User-ID", "forged", "X-User-Roles", "ADMIN", "X-App-Scope", "ADMIN");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isNull();
+    }
+
+    @Test
+    void shouldAllowFitnessStravaCallbackViaHealthPrefixWithoutToken() {
+        MockServerWebExchange exchange = exchange(
+                "/health/strava/callback?code=abc&state=xyz", "fitness", null,
+                "X-User-ID", "forged", "X-User-Roles", "ADMIN");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isNull();
+    }
+
+    @Test
+    void shouldRequireJwtForFitnessStravaStatus() {
+        MockServerWebExchange exchange = exchange("/fitness/strava/status", "fitness", null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldRequireJwtForFitnessStravaConnectSyncAndDisconnect() {
+        for (String path : List.of(
+                "/fitness/strava/connect",
+                "/fitness/strava/sync",
+                "/fitness/strava/disconnect",
+                "/health/strava/status",
+                "/health/strava/connect",
+                "/health/strava/sync",
+                "/health/strava/disconnect")) {
+            MockServerWebExchange exchange = exchange(path, "fitness", null);
+            AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+            filter.filter(exchange, ex -> {
+                captured.set(ex);
+                return Mono.empty();
+            }).block();
+
+            assertThat(exchange.getResponse().getStatusCode())
+                    .as("path %s", path)
+                    .isEqualTo(HttpStatus.UNAUTHORIZED);
+            assertThat(captured.get()).isNull();
+        }
+    }
+
+    @Test
+    void shouldRequireFitnessAudienceAndRoleForFitnessStravaRoutes() {
+        MockServerWebExchange exchange = exchange("/fitness/strava/status", "fitness", "Bearer token");
+        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldAllowFitnessStravaConnectWithFitnessToken() {
+        MockServerWebExchange exchange = exchange(
+                "/fitness/strava/connect", "fitness", "Bearer token",
+                "X-User-ID", "forged");
+        stubToken("token", "user-id", List.of("HEALTH_USER"), List.of("FITNESS"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID"))
+                .isEqualTo("user-id");
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-Roles"))
+                .isEqualTo("HEALTH_USER");
+    }
+
+    @Test
     void shouldAllowFitnessUserWithMatchingAudienceAndRole() {
         MockServerWebExchange exchange = exchange(
                 "/fitness/workouts", "fitness", "Bearer token",
