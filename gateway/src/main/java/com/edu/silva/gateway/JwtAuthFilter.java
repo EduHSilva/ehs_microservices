@@ -211,7 +211,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
             return true;
         }
         if ("budgets".equalsIgnoreCase(service)
-                && (path.equals("/public") || path.startsWith("/public/"))) {
+                && (path.equals("/budgets/public") || path.startsWith("/budgets/public/"))) {
             return true;
         }
         if ("admin".equalsIgnoreCase(service)) {

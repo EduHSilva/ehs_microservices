@@ -137,7 +137,7 @@ class JwtAuthFilterTest {
     @Test
     void shouldAllowPublicBudgetApprovalWithoutToken() {
         MockServerWebExchange exchange = exchange(
-                "/budgets/public/abc-token", "budgets", null,
+                "/budgets/budgets/public/abc-token", "budgets", null,
                 "X-User-ID", "forged");
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
