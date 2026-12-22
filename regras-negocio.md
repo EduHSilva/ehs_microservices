@@ -1,18 +1,23 @@
 # Regras de negócio — plataforma EHS (microservices)
 
-> Vale para todos os serviços. Regras específicas de cada produto ficam no
-> `regras-negocio.md` do repositório correspondente.
+> Vale para todos os serviços. Regras específicas de cada produto (API, compartilhamento,
+> importação etc.) ficam no README do respectivo serviço; o índice está no `README.md`.
 
 ## 1. Contas e autenticação
 
 - Toda conta de login pertence a **um** usuário (`users`). Compartilhamento de dados
   entre usuários existe apenas no `finances` (conta financeira compartilhada por
-  convite); as regras ficam no `regras-negocio.md` do produto.
+  convite — dono e membros `ACTIVE`); as regras detalhadas estão em
+  [`finances/README.md`](finances/README.md).
 - Uma conta tem status (`UserStatus`): `OK`, `WAITING_CONFIRMATION`, `DELETED`, `BLOCKED`.
   - O cadastro sempre cria `WAITING_CONFIRMATION`; a conta só entra depois da confirmação.
   - `WAITING_CONFIRMATION → OK` pela confirmação; `OK ⇄ BLOCKED` só por ADMIN;
     `→ DELETED` só por exclusão administrativa (soft delete) e não há retorno.
-  - Bloquear incrementa `tokenVersion`, derrubando as sessões abertas.
+  - Bloquear incrementa `tokenVersion`. No próprio `users`, a validação de status/`ver`
+    invalida imediatamente seus endpoints (inclusive `/auth/me`); o gateway e os serviços
+    de produto **não** consultam `tokenVersion`/status, então um JWT já emitido para eles
+    continua aceito até expirar (`API_SECURITY_TOKEN_TTL_HOURS`, padrão 168 h) —
+    limitação conhecida registrada no `TODO.md`.
 - O login exige o campo `app` (`ADMIN`, `BUDGETS`, `FINANCES`, `STUDY`, `FITNESS`) e
   aceita `role`. Quando o app tem mais de uma role e o cliente não informa, vale a role
   de auto-cadastro (`AppScope.signupRoles()`; `FITNESS` → `HEALTH_USER`). Se a conta
@@ -43,6 +48,10 @@
   `BLOCKED`/`DELETED` nunca são recriadas.
 - `tokenVersion` (`ver` no JWT) é incrementado ao trocar senha, alterar roles,
   bloquear, confirmar acesso a app e "sair de todas as sessões".
+- O `ver`/status é validado pelo `users` nos próprios endpoints; o gateway não consulta
+  esse estado. Assim, bloqueio, troca de senha, mudança de roles ou logout-all têm efeito
+  imediato nas rotas do `users`, mas tokens de produto já emitidos continuam aceitos até
+  expirar (padrão 168 h) — ver §1 e `TODO.md`.
 - Segurança dos dados: o e-mail é normalizado (trim + lowercase) e único; senhas nunca
   aparecem em DTOs/logs.
 
@@ -59,15 +68,18 @@
 - `ADMIN` passa em todos os apps (acesso administrativo).
 - Role `ADMIN` só existe via seed; não pode ser concedida nem removida pela API.
 - Roles de ADMIN são geridas apenas por ADMIN; o próprio usuário não altera as suas.
-- O gateway valida token + `aud` (app) + role da rota e injeta `X-User-ID` e
-  `X-User-Roles` (CSV); o serviço de destino confia nesses headers.
+- O gateway valida token e, para os serviços com `AppScope` (`budgets`, `finances`,
+  `study`, `fitness`), exige `aud` (app) + role da rota; injeta `X-User-ID` e
+  `X-User-Roles` (CSV). O serviço de destino confia nesses headers.
 - O serviço `tasks` é compartilhado por `STUDY` e `BUDGETS` (lembretes): o gateway aceita
   token cujo `aud` seja um dos dois, injeta `X-App-Scope` com a aplicação do token e o
   service devolve (e altera) somente tarefas com o `source` correspondente. Origem no
   token de outra aplicação → 403; tarefa de outra origem → 404.
-- Rotas `/internal/**` são bloqueadas no gateway com 404, mesmo com token válido. A
-  consulta interna do `fitness` ao `users` (`/internal/profiles`) usa o segredo
-  compartilhado `X-Internal-Token` e nunca é exposta ao cliente.
+- Rotas `/internal/**` são bloqueadas no gateway com 404, mesmo com token válido. As
+  consultas internas `fitness -> users` (`/internal/profiles*`) e `assistant -> finances`
+  (`/internal/assistant/**`) usam o segredo compartilhado `X-Internal-Token` e nunca são
+  expostas ao cliente; o `finances` também consulta `/internal/profiles` do `users` para
+  vincular convites a contas existentes.
 - No `fitness`, o gateway garante apenas `aud` + role `HEALTH_*`; o serviço valida o
   vínculo aluno ↔ profissional, o domínio (treinos vs dieta) e o modo somente leitura do
   aluno.
@@ -105,7 +117,11 @@
 - Cada linha de domínio pertence a um dono (`user_id`; no `fitness`, `student_id`);
   nenhum usuário vê dado de outro.
 - No serviço `budgets` o isolamento é feito por filtro Hibernate (`userFilter`) + queries
-  `findByIdAndUserId`; no `finances` as entidades têm `owner_id`/`user_id` nas queries;
+  `findByIdAndUserId`; no `finances` as entidades têm `owner_id`/`user_id` nas queries e
+  as contas podem ser compartilhadas por convite: o dono e os membros `ACTIVE` acessam os
+  dados da conta, categorias visíveis incluem os usuários das contas compartilhadas ativas
+  (edição/exclusão de categoria é do dono dela) e gestão da conta (editar, convidar/revogar)
+  é exclusiva do dono — detalhes em [`finances/README.md`](finances/README.md);
   em `study`/`tasks` as queries são sempre por usuário do token (no `tasks`, também pela
   aplicação de origem).
 - No `fitness`, o plano (treino, agenda, plano de periodização e refeição) pertence ao
@@ -119,10 +135,11 @@
 - Requisição sem `X-User-ID` em rota privada = 401 (falha fechada).
 - O `budgets` usa Spring Security stateless: as rotas privadas exigem o `X-User-ID`
   injetado pelo gateway (saúde, Swagger e docs são públicas). Exceção: `/budgets/public/**`
-  (leitura e decisão do orçamento) é autenticada pelo token da URL, não pelo usuário —
-  não aplica o filtro de tenant e o gateway libera o caminho sem JWT. Os demais serviços
-  de produto aplicam o mesmo requisito por filtro próprio. Em todos, a porta do serviço
-  não pode ser publicada no host (só via gateway).
+  no serviço — caminho externo `/budgets/budgets/public/**` no gateway — (leitura e decisão
+  do orçamento) é autenticada pelo token da URL, não pelo usuário: não aplica o filtro de
+  tenant e o gateway libera o caminho sem JWT. Os demais serviços de produto aplicam o
+  mesmo requisito por filtro próprio. Em todos, a porta do serviço não pode ser publicada
+  no host (só via gateway).
 
 ## 6. Exclusão de dados
 
@@ -135,8 +152,10 @@
 
 ## 7. Links e páginas centrais
 
-- Domínio único servido pelo nginx: landing em `/app/`, política de privacidade em
-  `/app/privacidade/`, reset de senha em `/user/reset-password`.
+- Domínio único servido pelo nginx: landing em `/` (`infra/platform`); `/app` e `/app/`
+  redirecionam (301) para `/`; política de privacidade em `/app/privacidade/`; reset de
+  senha em `/user/reset-password`; confirmação de cadastro em `/user/confirm/{uuid}`;
+  vínculo de acesso em `/user/app-access`.
 - E-mails transacionais usam `SERVER_URL` como base; em produção precisa ser o domínio
   público (HTTPS).
 - A política de privacidade é única para todos os produtos e cobre LGPD/Loja.
@@ -159,6 +178,6 @@
   Fitness, Orçamentos, Compras e Admin. Identificadores internos (pacotes Android,
   `applicationId`, nomes de serviço e de repositório) **não** acompanham o nome.
 - Todo cliente cita a marca-mãe: "Desenvolvido por EHS Solutions" no rodapé, sidebar
-  ou drawer, e a landing `/app/` apresenta os produtos como apps da EHS Solutions.
+  ou drawer, e a landing `/` apresenta os produtos como apps da EHS Solutions.
 - Cor de marca da plataforma: indigo `#4F46E5` (dark `#818CF8`); cada app usa o ícone
   próprio e não reaproveita o de outro produto.

@@ -40,7 +40,7 @@ Ordem interna (respeita as FKs):
 | --- | --- |
 | `budgets` | `item` → `budgets` → `clients` |
 | `finances` | `transaction_import_audit` → `goal_contribution` → `"transaction"` → `recurrences` → `credit_card` → `monthly_goal` → `category` → `finance_account_member` → `finance_account` → `user_preference` |
-| `study` | `notes` → `project_stages` → `project_versions` → `projects` → `folders` → `focus_sessions` |
+| `study` | `notes` → `project_stages` → `project_versions` → `projects` → `folders` → `focus_sessions` → `flashcards` → `flashcard_decks` |
 | `tasks` | `task_completions` → `tasks` |
 | `health` | `exercise_workouts` → `meal_foods` → `workouts` → `meals` → `user_configs` → `histories` → `student_professionals` |
 | `notifications` | `email` (pela coluna do dono descoberta no schema) |
@@ -84,9 +84,14 @@ membros antes de repetir. Membros do próprio titular não bloqueiam.
 
 Usuário com role `ADMIN` **aborta**: remova a role antes.
 
-**Sessão.** Só o serviço `users` valida status/`token_version`; JWT emitido continua aceito
-nos serviços de produto por até **2 h**, e alguns GETs recriam defaults. Recomendado:
-bloquear/excluir a conta antes, purgar, e repetir a purga ao fim da janela de 2 h.
+**Sessão.** Só o serviço `users` valida status/`token_version`; o gateway e os serviços de
+produto aceitam o JWT emitido até expirar (`API_SECURITY_TOKEN_TTL_HOURS`, padrão **168 h**).
+A renovação por `/auth/me` deixa de funcionar assim que a conta é bloqueada/excluída (o
+`users` valida o status), mas tokens já emitidos continuam válidos nos outros serviços até o
+`exp`, e alguns GETs podem recriar defaults. Recomendado: bloquear/excluir a conta antes,
+purga-la e repetir a purga depois de expirado o prazo dos tokens emitidos antes do bloqueio
+(padrão: até 168 h; reduzir `API_SECURITY_TOKEN_TTL_HOURS` antes da operação encurta a
+janela).
 
 **Notificações.** Só linhas com o dono (`userid`) são apagadas. Uma mensagem endereçada ao
 e-mail do titular, mas pertencente a outro usuário, permanece.
@@ -160,7 +165,9 @@ bash scripts/purge-user/purge.sh \
 3. **Dry-run:** `--dry-run` e revise as contagens; zero onde deveria haver dados indica UUID
    errado.
 4. **Executar:** `--yes` (gera backup antes).
-5. **Repetir:** após ≥ 2 h, dry-run de novo; se houver linhas recriadas, execute outra vez.
+5. **Repetir:** após expirado o prazo dos tokens emitidos antes do bloqueio
+   (`API_SECURITY_TOKEN_TTL_HOURS`, padrão 168 h), dry-run de novo; se houver linhas
+   recriadas, execute outra vez.
 6. **Validar:** contagens zeradas, login do usuário falha, nenhuma linha nova reaparece.
 7. **Backup:** contém dados pessoais — acesso restrito, retenção curta (ex.: 30 dias) e
    destruição depois.
@@ -227,7 +234,8 @@ Detalhes dos testes de build:
 
 - Retenção legal de dados financeiros/fiscais vs. "deletar tudo" (por ora: apaga tudo).
 - E-mail da conta: o hard delete libera o e-mail para novo cadastro.
-- Revogação durável de sessão (hoje expira em 2 h; avaliação de tombstone no gateway).
+- Revogação durável de sessão (hoje o JWT de produto vale até `API_SECURITY_TOKEN_TTL_HOURS`,
+  padrão 168 h, e o gateway não checa `token_version`; avaliação de tombstone no gateway).
 - `author_id` do profissional no fitness permanece como UUID pseudônimo após a purga.
 - Exceção à regra §6 de `regras-negocio.md`: estes fluxos são hard delete; o resto continua
   soft delete.

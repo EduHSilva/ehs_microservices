@@ -1,0 +1,66 @@
+# Study
+
+Serviço do produto EHS Estudos, escrito em **Kotlin 2.3.21 / Spring Boot 4.2.0**. Cobre dashboard semanal, foco, notas/pastas, projetos com etapas/versões e progresso integrado ao `tasks`, flashcards com repetição espaçada (SRS), revisão ABNT de documentos e geração de simulado com IA.
+
+## Configuração
+
+- Porta: `9191`; banco `study` (PostgreSQL, Flyway `V1__init.sql` + `V2__flashcards.sql`, `ddl-auto=validate`); registrado no Eureka.
+- Swagger: `/study/swagger-ui/index.html` (via gateway) / docs `/v3/api-docs`.
+- Arquivo de configuração: `src/main/resources/application.yaml`.
+- Variáveis: `SPRING_DATASOURCE_*` (compose), `TASKS_SERVICE_URL` (padrão `http://localhost:8686`), `GROQ_API_KEY`, `GROQ_BASE_URL` (padrão `https://api.groq.com/openai/v1`), `ASSISTANT_MODEL` (padrão `openai/gpt-oss-120b`), `ASSISTANT_FALLBACK_MODEL`, `SERVER_URL` (Swagger no Eureka), `REVIEW_MAX_FILE_SIZE` (padrão `20MB`), `REVIEW_MAX_REQUEST_SIZE` (padrão `25MB`).
+- Identidade: `X-User-ID` injetado pelo gateway; fuso do cliente via `X-Time-Zone`/`RequestTimeZone` (usado em dashboard e vencimento de flashcards). Todas as queries são filtradas pelo usuário do token.
+
+## Endpoints (prefixo externo `/study`)
+
+### Dashboard e foco
+
+- `GET /study/dashboard` — progresso semanal (segunda a domingo no fuso do request), busca tarefas no `tasks` (`GET /?page=0&size=1000` com janela da semana, headers `X-User-ID` e `X-Time-Zone`; falha degrada para lista vazia), até 10 tarefas e 5 notas recentes; dias `DAILY` contam cada dia agendado no intervalo.
+- `GET /study/focus?date=YYYY-MM-DD&page=0&size=10` — sessões de foco do dia (ordenadas por conclusão); `GET /study/focus/{id}`; `POST /study/focus` (`minutes`, `title`); `PUT /study/focus/{id}`. Não há endpoint de exclusão.
+
+### Notas e pastas
+
+- Pastas: `GET/POST /study/notes/folders`, `GET/PUT/DELETE /study/notes/folders/{id}` (nome obrigatório; soft delete).
+- Notas: `GET /study/notes` (paginado), `GET /study/notes/{id}`, `POST /study/notes/{folderId}` (cria nota na pasta do usuário; `title`, `content`, `folderId`), `PUT /study/notes/{id}` (`folderId` opcional move a nota), `DELETE /study/notes/{id}`.
+
+### Projetos, etapas e versões
+
+- `GET/POST /study/projects`, `GET/PUT/DELETE /study/projects/{id}` — `id` opcional, `title`, `status` (`WAITING`, `WORKING`, `DONE`; padrão `WAITING`), `advisor`, `link` normalizado/limitado; listagem ordena `WAITING → WORKING → DONE` e depois título (case-insensitive). Resposta inclui etapas e versões, status, progresso, orientador e link.
+- `POST /study/project/stage` (`idProject`, `title`, `done`), `POST /study/project/stage/bulk` (`idProject`, `titles`), `PUT /study/project/stage/{id}`.
+- `POST /study/project/version` (`idProject`, `title`, `dueDate`), `PUT /study/project/version/{id}`.
+- Progresso (`ProjectProgress.percent`): `(etapas concluídas + tarefas DONE não DELETED) / (total de etapas + tarefas ativas) * 100`. As tarefas vêm do `tasks` em janela de 2 anos ao redor de hoje; se o `tasks` falhar, usa apenas etapas.
+
+### Flashcards (SRS)
+
+- `GET/POST /study/flashcards/decks`, `GET/PUT/DELETE /study/flashcards/decks/{id}` (listagem paginada padrão `page=0,size=50`; resposta de deck inclui `dueCount` e lista de cards vazia).
+- `GET /study/flashcards/decks/{deckId}/cards` (padrão `0/200`), `POST /study/flashcards/decks/{deckId}/cards` (`front`/`back` obrigatórios; `dueDate` opcional padrão agora; `interval=0`, `ease=2.5`, `repetitions=0`), `PUT /study/flashcards/cards/{id}`, `DELETE /study/flashcards/cards/{id}`.
+- `GET /study/flashcards/due?until=ISO&page=0&size=200` — cards vencidos até `until` (padrão agora), ordenados por `dueDate` e criação.
+- `POST /study/flashcards/cards/{id}/review` — corpo `{ "quality": "..." }` (normalizado trim/lowercase):
+  - `"again"`, `"wrong"` ou `"errei"`: `repetitions=0`, `interval=1`, `ease=max(1.3, ease-0.2)`, vencimento +1 dia.
+  - `"good"`, `"ok"` ou `"acertei"`: `repetitions++`; `interval=1` se primeira repetição, `3` na segunda, depois `max(1, round(interval*ease))`; `ease=max(1.3, ease+0.05)`; vencimento soma `interval` dias.
+  - Outro valor → **400** `"Review quality must be 'again' or 'good'"`.
+  - Datas calculadas no início do dia (`RequestTimeZone`).
+
+### Revisão ABNT e extração de documentos
+
+- `POST /study/review/analyze` — multipart com `file` obrigatório (PDF, DOCX, TXT/MD; `.doc` legado rejeitado; limite 20 MB no serviço).
+- `POST /study/review/analyze-url` — JSON `{ "url": "..." }`; aceita apenas `http/https`, até 3 redirecionamentos, normaliza Google Docs para export DOCX, bloqueia SSRF (localhost, `.local`, loopback/private/link-local/site-local/multicast, `0/8`, CGNAT `100.64-127`, ULA `fc00::/7`), valida content-type (PDF/Word/DOCX/HTML/texto) e remove HTML; timeouts de conexão 10s/requisição 30s.
+- `AbntAnalyzer` faz 13 verificações determinísticas (título 5..200 caracteres, presença de INTRODUÇÃO, OBJETIVO, CONCLUSÃO/CONSIDERAÇÕES FINAIS, RESUMO, REFERÊNCIAS, citações com ano, referências com ano, ordem alfabética, seções numeradas, parágrafos, primeira pessoa até 5 ocorrências, mínimo de 200 palavras) e devolve título, arquivo, contagens, trecho (900 caracteres), checks com status/dica, referências (até 40, valida ano e tamanho ≥ 25) e sugestões. Não persiste o documento nem faz detecção de plágio.
+
+### Simulado com IA
+
+- `POST /study/simulations/generate` — JSON `{ "folderIds": [...], "noteIds": [...], "questionCount": 5, "difficulty": "medium" }`. Resolve a união das notas do usuário (pastas e/ou ids), exige conteúdo não vazio, limita o contexto a 12.000 caracteres, `questionCount` para 1..20, dificuldade `easy`/`fácil`, `hard`/`difícil` (demais → `medium`).
+- Prompt em pt-BR (respeita o idioma da nota) pedindo exatamente N questões com 4 alternativas, `correctIndex` 0..3, explicação e título da nota; Groq com timeout conectar 10s/leitura 60s, `max_completion_tokens=1800`, temperatura 0.4 e fallback de modelo em 429/5xx. Resposta é limpa (fences/JSON extraído), validada (pelo menos uma questão; alternativas ≥ 2 com remapeamento de `correctIndex`); inválida → **400** `"AI returned an invalid quiz format"`. Nada é persistido.
+
+## Limitações conhecidas
+
+- DNS rebinding no extrator de URL (validação de IP e conexão em momentos diferentes) e ausência de rate limit nos endpoints de revisão/simulado.
+- Simulado sem histórico/tentativas persistidas; flashcards sem áudio (TODO); `Focus` sem delete.
+- Sem `GROQ_API_KEY`, o simulado responde erro amigável.
+
+## Testes
+
+```bash
+mvn -pl study -am test
+```
+
+Testes cobrem SRS, dashboard/progresso, controllers e extração/ABNT; parte dos testes ainda sobe o contexto completo do Spring.
