@@ -38,6 +38,9 @@ server:
 tasks:
   service:
     url: ${TASKS_SERVICE_URL:http://localhost:8686}
+study:
+  flashcard-audio:
+    max-size-bytes: ${FLASHCARD_AUDIO_MAX_SIZE_BYTES:52428800}
 assistant:
   groq:
     api-key: ${GROQ_API_KEY:}
