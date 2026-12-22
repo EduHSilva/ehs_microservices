@@ -6,6 +6,7 @@ import (
 	"health/schemas/diet"
 	"health/schemas/link"
 	"health/schemas/plan"
+	stravaSchema "health/schemas/strava"
 	"health/schemas/workout"
 	"health/seeds"
 	"health/service/links"
@@ -35,6 +36,9 @@ var domainModels = []interface{}{
 	&plan.TrainingPlanPhase{},
 	&plan.TrainingPlanPhaseWorkout{},
 	&link.StudentProfessional{},
+	&stravaSchema.StravaConnection{},
+	&stravaSchema.StravaOauthState{},
+	&stravaSchema.StravaActivity{},
 }
 
 func InitDatabase() (*gorm.DB, error) {

@@ -11,6 +11,7 @@ Serviço do produto EHS Fitness, escrito em **Go 1.26** (módulo `health`): trei
 - RabbitMQ (`RABBITMQ_URL`, `NOTIFICATIONS_QUEUE`) para publicar convites de aluno (`EmailType.FITNESS_INVITE`) e consumir o contrato de notificações.
 - Integração interna com `users`: `USERS_SERVICE_URL` + `INTERNAL_TOKEN` (`X-Internal-Token`) nos endpoints `/internal/profiles*` (busca por ids, papel e e-mail; se o `users` falhar, operações dependentes retornam 503).
 - Links/convites: `SERVER_URL`, `FITNESS_INVITE_PATH` (padrão `/app/fitness/?invite=`), `FITNESS_INVITE_TTL_HOURS` (padrão `168`).
+- Strava (opcional): `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`, `STRAVA_TOKEN_ENCRYPTION_KEY` (base64 de 32 bytes; gerar com `openssl rand -base64 32`), `STRAVA_REDIRECT_URI` (padrão `${SERVER_URL}/fitness/strava/callback`), `STRAVA_RETURN_PATH` (padrão `/app/fitness/`), `STRAVA_SYNC_DAYS` (padrão `30`, máximo `365`). Overrides de URL usados só em testes: `STRAVA_API_BASE_URL` (`https://www.strava.com/api/v3`), `STRAVA_OAUTH_BASE_URL` (`https://www.strava.com/oauth`). Sem credenciais/chave válidas a integração fica desabilitada (`status.configured=false`; `connect/sync/callback` retornam 503 ou redirecionam com erro).
 - Outras variáveis: `SWAGGER_PUBLIC_URL` (URL do Swagger no Eureka; padrão `SERVER_URL + /fitness/swagger/index.html`), `APP_TIMEZONE` (padrão `America/Sao_Paulo`; decidem o "hoje" de treinos/dieta), `EXERCISES_API_HOST` / `EXERCISES_API_KEY` (base externa de exercícios, opcional), `NOTIFICATIONS_QUEUE`.
 - CORS liberado (`*`, métodos `GET/POST/PUT/PATCH/DELETE`), localização por `Accept-Language` (`en` padrão, `pt` suportado).
 - Health: `GET /actuator/health` → `{"status":"UP"}`. Swagger via gateway: `/fitness/swagger/index.html` (interno `/swagger/*any`).
@@ -53,6 +54,24 @@ Todas as rotas abaixo aceitam o prefixo externo `/fitness` (ex.: `GET /fitness/w
 
 `GET professionals` — agrega perfis ativos com role `HEALTH_PERSONAL`/`HEALTH_NUTRITIONIST` via `users` (`by-role`), com deduplicação de quem tem as duas roles; retorna 503 se o `users` falhar.
 
+### Strava (`strava.go`)
+
+Todas as rotas são do próprio usuário autenticado (`X-User-ID`); nunca aceitam `student_id`.
+
+- `GET /strava/status` — `{configured, connected, athleteId?, athleteName?, scope?, connectedAt?, lastSyncedAt?}`; nunca devolve tokens. Funciona mesmo sem env do Strava (`configured=false`).
+- `POST /strava/connect` — gera `state` aleatório de uso único (TTL 10 min, tabela `strava_oauth_states`) e devolve `{authorizeUrl, expiresAt}` para o frontend abrir no navegador (`response_type=code`, `scope=activity:read_all`). POST evita vazamento de state via URL/CSRF. Sem configuração → 503.
+- `GET /strava/callback?code=&state=&scope=&error=` — **público** (o Strava redireciona o navegador sem JWT; liberado no gateway só nesse caminho). Valida/consome o state (single-use, expira em 10 min), troca `code` por tokens em `/oauth/token`, criptografa access/refresh tokens (AES-256-GCM, nonce aleatório, chave `STRAVA_TOKEN_ENCRYPTION_KEY`) e salva a conexão com atleta/expiração. Redireciona 302 para `${SERVER_URL}${STRAVA_RETURN_PATH}` com `strava=connected` ou `strava=error` (nunca expõe segredos).
+- `POST /strava/sync` — sync manual: exige conexão; renova o token via `refresh_token` quando expirado/perto de expirar (persistindo tokens criptografados; refresh recusado com 401/400 limpa a conexão e retorna 409 pedindo reconexão). Busca `GET /athlete/activities` paginado (`per_page=100&page=N&after=now-SYNC_DAYS*86400`, stop em página vazia/curta ou 10 páginas), filtra cardio pela whitelist, faz upsert por `(user_id, strava_activity_id)` (sync repetido não duplica; alterações atualizam minutos/data/tipo) e recalcula `histories.strava_cardio` por data afetada (inclui datas antes não-zero que voltaram a zero; cria o dia se faltar) em transação, sem tocar no cardio manual. Resposta: `{imported, updated, totalSynced, datesAffected, totalStravaCardio}`. 429 do Strava → 429; 401/403 → 409 reconectar; falha de rede/5xx → 503.
+- `DELETE /strava/disconnect` — remove tokens/conexão, apaga as atividades importadas do usuário, zera `histories.strava_cardio` (o cardio manual em `histories.cardio` permanece) e remove states pendentes. Idempotente.
+
+Regras de negócio da integração:
+
+- **Composição do cardio**: `histories.cardio` é o cardio **manual**; `histories.strava_cardio` é a soma dos minutos de cardio importados no dia. `GET/PUT /config/history` devolve `cardio = manualCardio + stravaCardio`, além de `manualCardio` e `stravaCardio` (campos antigos preservados). `PUT /config/history` grava apenas o cardio manual (`cardio` do body).
+- **Data**: usa os 10 primeiros caracteres de `start_date_local` (`YYYY-MM-DD`), sem conversão de timezone — o dia é o local do atleta, independente do fuso do servidor.
+- **Duração**: `moving_time` (segundos) convertido para minutos (`float64`, arredondado em 2 casas) e somado por data local.
+- **Whitelist de cardio**: `Run`, `TrailRun`, `VirtualRun`, `Ride`, `MountainBikeRide`, `GravelRide`, `VirtualRide`, `EBikeRide`, `EMountainBikeRide`, `Handcycle`, `Velomobile`, `Wheelchair`, `Walk`, `Hike`, `Swim`, `Elliptical`, `StairStepper`, `Rowing`, `Kayaking`, `Canoeing`, `HIIT`, `RockClimbing`, `Snowshoe`, `NordicSki`, `BackcountrySki`, `RollerSki`, `InlineSkate`. Força/musculação, yoga, pilates, workout, crossfit, meditation, mobility, golfe e tipos desconhecidos são ignorados (não sincronizam). Usa `sport_type` com fallback para `type`.
+- **Limitações atuais**: apenas sync manual (sem webhooks nem cron); sem reconciliação de atividades removidas/editadas no Strava após o sync (o upsert só atualiza o que vier na janela); atividades individuais ficam em `strava_activities` com origem Strava para auditoria/anti-dupla-contagem; rate limit do Strava (100/15 min, 1000/dia) é respeitado com erro 429, sem retry automático. Evoluções: webhooks (create/update/delete/deauthorize), sync agendado, reconciliação e exibição das atividades individuais no frontend.
+
 ## Banco e LGPD
 
 Banco `health`; migrações no boot; seed de exercícios e alimentos TACO (catálogos globais `foods`/`exercises` nunca são apagados pela LGPD). A purga `lgpd_purge_user` cobre treinos, refeições, configs, históricos e vínculos, e é verificada pelo teste `config/lgpd_purge_test.go` (`go test ./...` no CI).
@@ -64,4 +83,4 @@ cd fitness
 go test ./...
 ```
 
-Cobrem handlers/serviços, links, migrações, seeds, purga LGPD e cobertura de tabelas de domínio.
+Cobrem handlers/serviços, links, migrações, seeds, purga LGPD, cobertura de tabelas de domínio, criptografia de tokens, cliente HTTP do Strava (httptest), OAuth/sync com store fake, paginação/dedupe, mapeamento de erros (429/401/rede), composição do histórico e handlers do Strava.
