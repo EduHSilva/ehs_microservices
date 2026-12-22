@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"health/helper"
 	"health/schemas/workout"
@@ -56,7 +55,7 @@ func UpsertWorkoutLogHandler(ctx *gin.Context) {
 		return
 	}
 
-	now := time.Now()
+	now := helper.Now()
 	day, err := parseLogDate(request.Date, now)
 	if err != nil {
 		helper.SendError(ctx, http.StatusBadRequest, err.Error())

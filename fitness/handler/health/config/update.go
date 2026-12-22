@@ -5,7 +5,6 @@ import (
 	configSchema "health/schemas/config"
 	"health/service/access"
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
@@ -100,7 +99,7 @@ func UpdateUserDayHistoryHandler(ctx *gin.Context) {
 		return
 	}
 
-	today := time.Now()
+	today := helper.Now()
 	history := configSchema.History{UserID: userID, EventDate: datatypes.Date(today)}
 	if err := db.Where("user_id = ? AND event_date = ?", userID, today.Format("2006-01-02")).FirstOrCreate(&history).Error; err != nil {
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, getI18n.(*i18n.Localizer))

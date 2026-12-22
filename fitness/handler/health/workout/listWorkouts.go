@@ -42,7 +42,9 @@ func GetWorkoutsHandler(ctx *gin.Context) {
 		return
 	}
 
-	if err := preloadWorkoutExercises(db.Where("student_id = ?", studentID).Order("name")).
+	// Ativos (com dia na semana) primeiro, mantendo a ordem por nome dentro de cada grupo.
+	if err := preloadWorkoutExercises(db.Where("student_id = ?", studentID).
+		Order("CASE WHEN day_of_week BETWEEN 1 AND 7 THEN 0 ELSE 1 END, name")).
 		Find(&workouts).Error; err != nil {
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
 		return

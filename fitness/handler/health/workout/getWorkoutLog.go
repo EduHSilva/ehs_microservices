@@ -3,7 +3,6 @@ package workout
 import (
 	"errors"
 	"net/http"
-	"time"
 
 	"health/helper"
 	"health/schemas/workout"
@@ -43,7 +42,7 @@ func GetWorkoutLogHandler(ctx *gin.Context) {
 		return
 	}
 
-	now := time.Now()
+	now := helper.Now()
 	day, err := parseLogDate(ctx.Query("date"), now)
 	if err != nil {
 		helper.SendError(ctx, http.StatusBadRequest, err.Error())

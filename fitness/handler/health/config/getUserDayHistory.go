@@ -94,7 +94,7 @@ func GetUserDayHistoryHandler(ctx *gin.Context) {
 
 func sendTodayHistory(ctx *gin.Context, userID string, localizer *i18n.Localizer) {
 	history := config.History{}
-	today := time.Now().Format(historyDateLayout)
+	today := helper.Today()
 	if err := db.Where("user_id = ? AND event_date = ?", userID, today).First(&history).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			helper.SendErrorDefault(ctx, http.StatusNotFound, localizer)
