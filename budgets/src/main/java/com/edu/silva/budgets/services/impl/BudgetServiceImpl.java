@@ -20,17 +20,20 @@ import com.edu.silva.budgets.infra.exceptions.CustomExceptions;
 import com.edu.silva.budgets.repositories.BudgetRepository;
 import com.edu.silva.budgets.repositories.ClientRepository;
 import com.edu.silva.budgets.services.BudgetService;
+import jakarta.persistence.criteria.Predicate;
 import lombok.NonNull;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -108,10 +111,8 @@ public class BudgetServiceImpl implements BudgetService {
         tenantFilter.apply();
         Pageable pageable = PageRequest.of(page, size);
 
-        return repository.search(
-                title,
-                parseStatus(status),
-                parsePaymentStatusFilter(paymentStatus),
+        return repository.findAll(
+                specification(title, parseStatus(status), parsePaymentStatusFilter(paymentStatus)),
                 pageable
         ).map(BudgetResponseDTO::new);
     }
@@ -379,6 +380,25 @@ public class BudgetServiceImpl implements BudgetService {
         item.setPriceUn(i.getPrice());
         item.setStatus(Status.ACTIVE);
         return item;
+    }
+
+    private Specification<Budget> specification(String title, BudgetStatus status, PaymentStatus paymentStatus) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+
+            if (title != null && !title.isBlank()) {
+                String like = "%" + title.trim().toLowerCase(Locale.ROOT) + "%";
+                predicates.add(cb.like(cb.lower(root.get("title")), like));
+            }
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (paymentStatus != null) {
+                predicates.add(cb.equal(root.get("paymentStatus"), paymentStatus));
+            }
+
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
     }
 
     private BudgetStatus parseStatus(String status) {
