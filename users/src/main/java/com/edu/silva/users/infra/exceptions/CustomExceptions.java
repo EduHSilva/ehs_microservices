@@ -54,4 +54,16 @@ public class CustomExceptions {
             super(id == null ? String.format("%s não encontrado", entityName) : String.format("%s não encontrado: %s", entityName, id));
         }
     }
+
+    public static class BadRequestException extends RuntimeException {
+        public BadRequestException(String message) {
+            super(message);
+        }
+    }
+
+    public static class ConflictException extends RuntimeException {
+        public ConflictException(String message) {
+            super(message);
+        }
+    }
 }

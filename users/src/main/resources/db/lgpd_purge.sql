@@ -51,7 +51,7 @@ BEGIN
      ORDER BY CASE WHEN a.attname IN ('roles', 'role') THEN 0 ELSE 1 END, a.attnum
      LIMIT 1;
 
-    v_covered := ARRAY['users', 'companies', v_roles_table];
+    v_covered := ARRAY['users', 'companies', v_roles_table, 'workers'];
 
     SELECT string_agg(DISTINCT c.table_name, ', ')
       INTO v_missing
@@ -149,6 +149,10 @@ BEGIN
     EXECUTE format('DELETE FROM %I WHERE %I = $1', v_roles_table, v_roles_user_column) USING p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES (v_roles_table, v_count);
+
+    DELETE FROM workers WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('workers', v_count);
 
     DELETE FROM users WHERE id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;

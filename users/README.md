@@ -32,6 +32,28 @@ Regras detalhadas de status, roles, login Google e `tokenVersion` estão em [`re
 - `GET /users/confirm/{id}` é **público** (confirmação de cadastro) e não devolve dados do usuário; a página estática `/user/confirm/{uuid}` chama esse endpoint.
 - Empresas: `GET /users/companies` (ADMIN), `GET /users/companies/export` (ADMIN), `GET /users/companies/{id}` (ADMIN), `PUT /users/companies/{id}` (somente dono), `DELETE /users/companies/{id}` (ADMIN; soft delete da empresa e dos usuários dela).
 
+## Funcionários / ajudantes / terceiros (`/workers`)
+
+CRUD dos contatos de trabalho do próprio usuário autenticado (externo via gateway: `/users/workers`). Todas as operações são autenticadas e usam o id do usuário do token como dono (`user_id`), garantindo isolamento entre usuários.
+
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| `GET` | `/workers?page=0&size=10&name=&type=` | Listagem paginada (`PageResponse<WorkerResponseDTO>`). Filtros opcionais: `name` (contém, case-insensitive) e `type` (`FUNCIONARIO`, `AJUDANTE`, `TERCEIRO`, case-insensitive; em branco = sem filtro; inválido → **400**). Somente registros do usuário autenticado. |
+| `POST` | `/workers` | Cria um worker do usuário autenticado (**200** `DefaultResponse<WorkerResponseDTO>` com `id`). Campos obrigatórios: `name`, `email` (válido), `phone`, `cpf`, `type`. |
+| `GET` | `/workers/{id}` | Busca por id do usuário autenticado; inexistente ou de outro usuário → **404**. |
+| `PUT` | `/workers/{id}` | Atualiza todos os 5 campos; inexistente ou de outro usuário → **404**. |
+| `DELETE` | `/workers/{id}` | Soft delete (`status = DELETED`); inexistente ou de outro usuário é no-op (**200**). |
+
+Regras:
+
+- `WorkerType`: `FUNCIONARIO`, `AJUDANTE`, `TERCEIRO`. `WorkerResponseDTO` expõe apenas `id`, `name`, `email`, `phone`, `cpf` e `type` (status interno e `userId` não trafegam).
+- CPF: normalizado (somente 11 dígitos) e validado pelos dígitos verificadores (rejeita tamanho diferente de 11, sequência repetida e dígitos inválidos); inválido → **400** `CPF inválido: informe 11 dígitos válidos`. Armazenado só com dígitos.
+- CPF único por usuário entre workers não excluídos: create e update (excluindo o próprio id) → **409** `CPF já cadastrado`, reforçado pelo índice único parcial `(user_id, cpf) WHERE status <> 'DELETED'`.
+- Exclusão é lógica (`@SQLDelete`/`@SQLRestriction`), mantendo histórico; leitura/edição por id são sempre filtradas por `user_id`; `DELETE` de registro de outro usuário não faz nada.
+- LGPD: a purga do titular (`lgpd_purge_user`) cobre `workers` e faz hard delete por `user_id` antes de remover o usuário.
+
+Migração: `V2__workers.sql` cria a tabela `workers` (PK uuid, timestamps, `name`, `email`, `phone`, `cpf varchar(11)`, `type varchar(20)`, `status varchar(20)`, `user_id uuid`, checks de `type`/`status`, índice em `user_id` e índice único parcial). Sem FK para `users` (mesmo padrão das outras tabelas de produto; evita problemas com soft delete/purga).
+
 ## Rotas internas (`/internal`)
 
 Protegidas por `X-Internal-Token` (comparado a `internal.token`, segredo `INTERNAL_TOKEN`) e **bloqueadas no gateway** com 404:
@@ -46,4 +68,4 @@ Protegidas por `X-Internal-Token` (comparado a `internal.token`, segredo `INTERN
 mvn -pl users -am test
 ```
 
-Cobrem autenticação, confirmação, vínculo de apps, roles/status, proteção administrativa, seeder e rotas internas; os testes usam H2/profile `test` sem Docker.
+Cobrem autenticação, confirmação, vínculo de apps, roles/status, proteção administrativa, seeder, rotas internas e workers (CPF, isolamento por usuário, soft delete e filtros); os testes usam H2/profile `test` sem Docker.
