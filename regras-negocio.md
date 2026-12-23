@@ -114,6 +114,14 @@
 - Listagem/consulta/exportação de empresas é **ADMIN-only** (`@OnlyAdmin` no service,
   rota sem acesso para usuário comum; validado: 403 para role não-ADMIN).
 
+## 4.1 Funcionários / ajudantes / terceiros (Users)
+
+- Recurso `workers` do serviço `users` (externo `/users/workers`): CRUD autenticado com listagem paginada por `name`/`type`, `POST`, `GET`/`PUT`/`DELETE` por id. O dono é sempre o usuário autenticado (principal), garantindo isolamento por `user_id`.
+- Campos obrigatórios no cadastro e na edição: `name`, `email` (válido), `phone`, `cpf` e `type` (`WorkerType`: `FUNCIONARIO`, `AJUDANTE`, `TERCEIRO`). Por ora só identificação e tipo; sem valor/hora ou regra de pagamento/repasse.
+- CPF: normalizado (somente 11 dígitos) e validado pelos dígitos verificadores; inválido, repetido ou com tamanho diferente de 11 → 400. Único por usuário entre registros não excluídos (→ 409 "CPF já cadastrado"), garantido no service (na edição exclui o próprio registro) e por índice único parcial `(user_id, cpf) WHERE status <> 'DELETED'` (`V2__workers.sql`).
+- Status interno `ACTIVE`/`DELETED` não trafega no payload; exclusão apenas por `DELETE` (soft delete via `@SQLDelete`/`@SQLRestriction`). Registro inexistente ou de outro usuário em leitura/edição → 404; `DELETE` de registro de outro usuário é no-op. Isolamento por `user_id` nas queries (`findByIdAndUserId` e listagens por usuário), sem tenant filter no `users`.
+- LGPD: dados entram na purga do titular (`lgpd_purge_user` cobre `workers` e faz hard delete por `user_id` antes de remover o usuário).
+
 ## 5. Isolamento de dados (multi-tenant)
 
 - Cada linha de domínio pertence a um dono (`user_id`; no `fitness`, `student_id`);

@@ -15,7 +15,7 @@ navegador / apps
       ▼
  gateway (8080) ── valida JWT, aud/role, injeta X-User-ID / X-User-Roles / X-App-Scope
       │
-      ├── users (8181)          autenticação, roles, empresas, perfis internos
+      ├── users (8181)          autenticação, roles, empresas, funcionários/ajudantes/terceiros, perfis internos
       ├── budgets (8383)        clientes, orçamentos, kanban
       ├── finances (8989)       contas, transações, metas, cartões, compartilhamento
       ├── assistant (8787)      chat SSE somente leitura do Finanças (piloto)
@@ -44,7 +44,7 @@ O `gateway` expõe cada serviço pelo prefixo do nome (`/users/**`, `/budgets/**
 | [`service-discover`](service-discover/README.md) | 8761 | — | Java / Eureka | Registro e descoberta de serviços |
 | [`admin`](admin/README.md) | 9091 | — | Java / Spring Boot Admin | Painel de monitoramento das instâncias registradas |
 | [`gateway`](gateway/README.md) | 8080 | — | Java / Spring Cloud Gateway | Roteamento, autenticação JWT, escopo por app e CORS |
-| [`users`](users/README.md) | 8181 | `users` | Java | Cadastro/login, JWT, roles, empresas, links de acesso e perfis internos |
+| [`users`](users/README.md) | 8181 | `users` | Java | Cadastro/login, JWT, roles, empresas, funcionários/ajudantes/terceiros, links de acesso e perfis internos |
 | [`payments`](payments/README.md) | 8282 | `payments` | Java | Links de pagamento Stripe, webhook e callback interno de status para o `budgets` |
 | [`budgets`](budgets/README.md) | 8383 | `budgets` | Java | Clientes, orçamentos, itens, aprovação pública, kanban e cobrança por link de pagamento |
 | [`notifications`](notifications/README.md) | 8484 | `notifications` | Java | Consumo da fila de e-mail, templates i18n, SMTP e histórico |
