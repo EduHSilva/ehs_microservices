@@ -72,7 +72,7 @@ class BudgetControllerTest {
         UUID id = UUID.randomUUID();
         Page<BudgetResponseDTO> page =
                 new PageImpl<>(List.of(budgetDto(id, BudgetStatus.WAITING)), PageRequest.of(0, 10), 1);
-        when(service.findAll(0, 10, null, null)).thenReturn(page);
+        when(service.findAll(0, 10, null, null, null)).thenReturn(page);
 
         client.get()
                 .uri("/budgets")
@@ -92,10 +92,10 @@ class BudgetControllerTest {
         UUID id = UUID.randomUUID();
         Page<BudgetResponseDTO> page =
                 new PageImpl<>(List.of(budgetDto(id, BudgetStatus.APPROVED)), PageRequest.of(1, 5), 6);
-        when(service.findAll(1, 5, "Orc", "APPROVED")).thenReturn(page);
+        when(service.findAll(1, 5, "Orc", "APPROVED", "PENDING")).thenReturn(page);
 
         client.get()
-                .uri("/budgets?page=1&size=5&title=Orc&status=APPROVED")
+                .uri("/budgets?page=1&size=5&title=Orc&status=APPROVED&paymentStatus=PENDING")
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -103,7 +103,7 @@ class BudgetControllerTest {
                 .jsonPath("$.data.size").isEqualTo(5)
                 .jsonPath("$.links.prev").isEqualTo("/budgets/budgets?page=0&size=5");
 
-        verify(service).findAll(1, 5, "Orc", "APPROVED");
+        verify(service).findAll(1, 5, "Orc", "APPROVED", "PENDING");
     }
 
     @Test

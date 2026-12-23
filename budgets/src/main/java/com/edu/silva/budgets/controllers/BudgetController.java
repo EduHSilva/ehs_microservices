@@ -31,9 +31,10 @@ public class BudgetController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(required = false) String title,
-            @RequestParam(required = false) String status
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String paymentStatus
     ) {
-        Page<@NonNull BudgetResponseDTO> budgets = service.findAll(page, size, title, status);
+        Page<@NonNull BudgetResponseDTO> budgets = service.findAll(page, size, title, status, paymentStatus);
 
         return ResponseEntity.ok(
                 DefaultResponse.paged("Find all budgets successfully", budgets, BASE_URL)

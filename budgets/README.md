@@ -13,7 +13,7 @@ Serviço do produto EHS Orçamentos: clientes, orçamentos com itens, aprovaçã
 
 ### Orçamentos
 
-- `GET /budgets?page=0&size=10&title=&status=` — listagem paginada do usuário.
+- `GET /budgets?page=0&size=10&title=&status=&paymentStatus=` — listagem paginada do usuário; filtros opcionais por título, status do orçamento e status de pagamento (`NONE`/`PENDING`/`PAID`/`CANCELED`/`EXPIRED`; valor inválido → 400).
 - `POST /budgets` — cria orçamento em `DRAFT` com `title`, `clientId` (cliente do usuário), `validate` (dias), `description`, `items` (lista não vazia com `name`, `description`, `quantity`, `price`; `subTotal = price * quantity`) e `terms`/`observations` opcionais. Gera `approvalToken` aleatório.
 - `GET /budgets/{id}`, `PUT /budgets/{id}`, `DELETE /budgets/{id}` — detalhe, edição completa e exclusão lógica (`DELETED`). `PUT` exige título/descrição/validade/itens; aceita `status`/`kanbanOrder`; rejeita `DELETED` e transições inválidas; adiciona/remove/atualiza itens e ajusta a ordem do kanban; gera `approvalToken` se estiver nulo.
 - Status (`BudgetStatus`): `DRAFT`, `SEND` (legado), `WAITING`, `APPROVED`, `WORKING`, `DONE`, `CANCEL`, `DENY`, `DELETED`.
