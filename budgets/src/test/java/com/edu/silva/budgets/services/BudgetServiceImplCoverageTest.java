@@ -9,7 +9,6 @@ import com.edu.silva.budgets.domain.entities.Budget;
 import com.edu.silva.budgets.domain.entities.Client;
 import com.edu.silva.budgets.domain.entities.Item;
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
-import com.edu.silva.budgets.domain.enums.PaymentStatus;
 import com.edu.silva.budgets.infra.config.TenantFilter;
 import com.edu.silva.budgets.infra.config.UserContext;
 import com.edu.silva.budgets.infra.exceptions.CustomExceptions;
@@ -29,6 +28,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +38,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -189,13 +188,13 @@ class BudgetServiceImplCoverageTest {
 
     @Test
     void shouldFindAllWithoutFilters() {
-        when(repository.search(eq(null), eq(null), eq(null), any(Pageable.class))).thenReturn(pageOf(budget));
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pageOf(budget));
 
         Page<BudgetResponseDTO> result = service.findAll(0, 10, null, null, null);
 
         verify(tenantFilter).apply();
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(repository).search(eq(null), eq(null), eq(null), captor.capture());
+        verify(repository).findAll(any(Specification.class), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isZero();
         assertThat(captor.getValue().getPageSize()).isEqualTo(10);
         assertThat(result.getContent()).extracting(BudgetResponseDTO::getTitle).containsExactly("Orçamento");
@@ -203,55 +202,51 @@ class BudgetServiceImplCoverageTest {
 
     @Test
     void shouldFindAllByTitleOnly() {
-        when(repository.search(eq("Orç"), eq(null), eq(null), any(Pageable.class))).thenReturn(pageOf(budget));
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pageOf(budget));
 
         Page<BudgetResponseDTO> result = service.findAll(0, 10, "Orç", null, null);
 
-        verify(repository).search(eq("Orç"), eq(null), eq(null), any(Pageable.class));
+        verify(repository).findAll(any(Specification.class), any(Pageable.class));
         assertThat(result.getContent()).hasSize(1);
     }
 
     @Test
     void shouldFindAllByStatusOnly() {
-        when(repository.search(eq(null), eq(BudgetStatus.WAITING), eq(null), any(Pageable.class)))
-                .thenReturn(pageOf(budget));
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pageOf(budget));
 
         Page<BudgetResponseDTO> result = service.findAll(0, 10, null, "waiting", null);
 
-        verify(repository).search(eq(null), eq(BudgetStatus.WAITING), eq(null), any(Pageable.class));
+        verify(repository).findAll(any(Specification.class), any(Pageable.class));
         assertThat(result.getContent()).hasSize(1);
     }
 
     @Test
     void shouldFindAllByTitleAndStatus() {
-        when(repository.search(eq("Orç"), eq(BudgetStatus.APPROVED), eq(null), any(Pageable.class)))
-                .thenReturn(pageOf(budget));
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pageOf(budget));
 
         Page<BudgetResponseDTO> result = service.findAll(0, 10, "Orç", "approved", null);
 
-        verify(repository).search(eq("Orç"), eq(BudgetStatus.APPROVED), eq(null), any(Pageable.class));
+        verify(repository).findAll(any(Specification.class), any(Pageable.class));
         assertThat(result.getContent()).hasSize(1);
     }
 
     @Test
     void shouldFindAllByPaymentStatusOnly() {
-        when(repository.search(eq(null), eq(null), eq(PaymentStatus.PENDING), any(Pageable.class)))
-                .thenReturn(pageOf(budget));
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pageOf(budget));
 
         Page<BudgetResponseDTO> result = service.findAll(0, 10, null, null, "pending");
 
-        verify(repository).search(eq(null), eq(null), eq(PaymentStatus.PENDING), any(Pageable.class));
+        verify(repository).findAll(any(Specification.class), any(Pageable.class));
         assertThat(result.getContent()).hasSize(1);
     }
 
     @Test
     void shouldFindAllByTitleStatusAndPaymentStatus() {
-        when(repository.search(eq("Orç"), eq(BudgetStatus.WORKING), eq(PaymentStatus.PAID), any(Pageable.class)))
-                .thenReturn(pageOf(budget));
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(pageOf(budget));
 
         Page<BudgetResponseDTO> result = service.findAll(0, 10, "Orç", "working", "paid");
 
-        verify(repository).search(eq("Orç"), eq(BudgetStatus.WORKING), eq(PaymentStatus.PAID), any(Pageable.class));
+        verify(repository).findAll(any(Specification.class), any(Pageable.class));
         assertThat(result.getContent()).hasSize(1);
     }
 
