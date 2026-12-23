@@ -2,6 +2,7 @@ package com.edu.silva.budgets.repositories;
 
 import com.edu.silva.budgets.domain.entities.Budget;
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
+import com.edu.silva.budgets.domain.enums.PaymentStatus;
 import lombok.NonNull;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,11 +17,18 @@ import java.util.UUID;
 
 
 public interface BudgetRepository extends JpaRepository<@NonNull Budget, @NonNull UUID> {
-    Page<@NonNull Budget> findByTitleContainingIgnoreCase(String name, Pageable pageable);
-
-    Page<@NonNull Budget> findByStatus(BudgetStatus status, Pageable pageable);
-
-    Page<@NonNull Budget> findByTitleContainingIgnoreCaseAndStatus(String name, BudgetStatus status, Pageable pageable);
+    @Query("""
+            SELECT b FROM Budget b
+            WHERE (:title IS NULL OR LOWER(b.title) LIKE LOWER(CONCAT('%', :title, '%')))
+              AND (:status IS NULL OR b.status = :status)
+              AND (:paymentStatus IS NULL OR b.paymentStatus = :paymentStatus)
+            """)
+    Page<@NonNull Budget> search(
+            @Param("title") String title,
+            @Param("status") BudgetStatus status,
+            @Param("paymentStatus") PaymentStatus paymentStatus,
+            Pageable pageable
+    );
 
     Optional<Budget> findByIdAndUserId(UUID id, UUID userId);
 

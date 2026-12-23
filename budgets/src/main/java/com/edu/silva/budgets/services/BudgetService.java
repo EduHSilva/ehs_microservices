@@ -13,7 +13,7 @@ import java.util.UUID;
 public interface BudgetService {
     BudgetResponseDTO save(NewBudgetRequestDTO request);
     void delete(UUID id);
-    Page<@NonNull BudgetResponseDTO> findAll(int page, int size, String title, String status);
+    Page<@NonNull BudgetResponseDTO> findAll(int page, int size, String title, String status, String paymentStatus);
     BudgetResponseDTO findById(UUID id);
     BudgetResponseDTO update(UUID id, UpdateBudgetRequestDTO request);
 

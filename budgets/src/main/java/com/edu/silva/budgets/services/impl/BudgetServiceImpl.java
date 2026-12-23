@@ -104,28 +104,16 @@ public class BudgetServiceImpl implements BudgetService {
     }
 
     @Override
-    public Page<@NonNull BudgetResponseDTO> findAll(int page, int size, String title, String status) {
+    public Page<@NonNull BudgetResponseDTO> findAll(int page, int size, String title, String status, String paymentStatus) {
         tenantFilter.apply();
         Pageable pageable = PageRequest.of(page, size);
 
-        if (title != null && status != null) {
-            return repository
-                    .findByTitleContainingIgnoreCaseAndStatus(title, parseStatus(status), pageable)
-                    .map(BudgetResponseDTO::new);
-        }
-
-        if (title != null) {
-            return repository
-                    .findByTitleContainingIgnoreCase(title, pageable)
-                    .map(BudgetResponseDTO::new);
-        }
-
-        if (status != null) {
-            return repository
-                    .findByStatus(parseStatus(status), pageable)
-                    .map(BudgetResponseDTO::new);
-        }
-        return repository.findAll(pageable).map(BudgetResponseDTO::new);
+        return repository.search(
+                title,
+                parseStatus(status),
+                parsePaymentStatusFilter(paymentStatus),
+                pageable
+        ).map(BudgetResponseDTO::new);
     }
 
     @Override
@@ -394,10 +382,24 @@ public class BudgetServiceImpl implements BudgetService {
     }
 
     private BudgetStatus parseStatus(String status) {
+        if (status == null) {
+            return null;
+        }
         try {
             return BudgetStatus.valueOf(status.toUpperCase());
         } catch (IllegalArgumentException e) {
             throw new CustomExceptions.InvalidStatusException(BudgetStatus.class.getSimpleName(), status);
+        }
+    }
+
+    private PaymentStatus parsePaymentStatusFilter(String paymentStatus) {
+        if (paymentStatus == null || paymentStatus.isBlank()) {
+            return null;
+        }
+        try {
+            return PaymentStatus.valueOf(paymentStatus.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new CustomExceptions.InvalidStatusException(PaymentStatus.class.getSimpleName(), paymentStatus);
         }
     }
 }
