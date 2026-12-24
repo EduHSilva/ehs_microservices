@@ -1,5 +1,6 @@
 package com.edu.silva.gateway;
 
+import com.auth0.jwt.interfaces.Claim;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import com.edu.silva.common.Logger;
 import com.edu.silva.common.enums.AppScope;
@@ -18,6 +19,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.springframework.cloud.gateway.support.ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR;
 
@@ -35,9 +37,11 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
 
     private static final org.slf4j.Logger log = LoggerFactory.getLogger(JwtAuthFilter.class);
     private final JwtUtil jwtUtil;
+    private final SessionValidator sessionValidator;
 
-    public JwtAuthFilter(JwtUtil jwtUtil) {
+    public JwtAuthFilter(JwtUtil jwtUtil, SessionValidator sessionValidator) {
         this.jwtUtil = jwtUtil;
+        this.sessionValidator = sessionValidator;
     }
 
     @Override
@@ -55,12 +59,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         String ip = getClientIp(exchange);
 
         Route route = exchange.getAttribute(GATEWAY_ROUTE_ATTR);
-
-        String service = null;
-
-        if (route != null) {
-            service = route.getUri().getHost();
-        }
+        String service = route != null ? route.getUri().getHost() : null;
 
         String path = stripServicePrefix(rawPath, service);
 
@@ -146,23 +145,69 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         }
         String rolesHeader = roles == null ? "" : String.join(",", roles);
         String appScopeHeader = taskScope != null ? taskScope : assistantScope;
-        String finalSubject = subject;
         String finalAppScopeHeader = appScopeHeader;
 
+        // O próprio users valida status/tokenVersion na sua SecurityFilter.
+        if ("users".equalsIgnoreCase(service)) {
+            return forward(exchange, chain, subject, rolesHeader, finalAppScopeHeader,
+                    method, path, service, meta, ip);
+        }
+
+        UUID userId;
+        try {
+            userId = UUID.fromString(subject);
+        } catch (IllegalArgumentException e) {
+            exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+            return exchange.getResponse().setComplete();
+        }
+
+        int ver = tokenVersion(jwt);
+        return sessionValidator.validate(userId, ver).flatMap(result -> switch (result) {
+            case VALID -> forward(exchange, chain, subject, rolesHeader, finalAppScopeHeader,
+                    method, path, service, meta, ip);
+            case REVOKED -> {
+                exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+                yield exchange.getResponse().setComplete();
+            }
+            case UNAVAILABLE -> {
+                exchange.getResponse().setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
+                yield exchange.getResponse().setComplete();
+            }
+        });
+    }
+
+    private Mono<Void> forward(
+            ServerWebExchange exchange,
+            GatewayFilterChain chain,
+            String subject,
+            String rolesHeader,
+            String appScopeHeader,
+            String method,
+            String path,
+            String service,
+            Map<String, Object> meta,
+            String ip
+    ) {
         ServerWebExchange mutated = exchange.mutate()
                 .request(builder ->
                         builder.headers(headers -> {
-                            headers.set("X-User-ID", finalSubject);
+                            headers.set("X-User-ID", subject);
                             headers.set("X-User-Roles", rolesHeader);
                             headers.remove("X-App-Scope");
-                            if (finalAppScopeHeader != null) {
-                                headers.set("X-App-Scope", finalAppScopeHeader);
+                            if (appScopeHeader != null) {
+                                headers.set("X-App-Scope", appScopeHeader);
                             }
                         }))
                 .build();
 
-        Logger.log(finalSubject, method, path, service, meta, ip);
+        Logger.log(subject, method, path, service, meta, ip);
         return chain.filter(mutated);
+    }
+
+    private int tokenVersion(DecodedJWT jwt) {
+        Claim claim = jwt.getClaim("ver");
+        Integer version = claim == null ? null : claim.asInt();
+        return version == null ? 0 : version;
     }
 
     private ServerWebExchange stripClientIdentity(ServerWebExchange exchange) {

@@ -93,9 +93,14 @@ services:
     depends_on:
       service-discover:
         condition: service_healthy
+      users:
+        condition: service_healthy
     environment:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-discover:8761/eureka/
       API_SECURITY_TOKEN_SECRET: ${API_SECURITY_TOKEN_SECRET:?API_SECURITY_TOKEN_SECRET obrigatória}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN obrigatória}
+      USERS_SERVICE_URL: ${USERS_SERVICE_URL:-http://users:8181}
+      API_SECURITY_SESSION_CACHE_TTL_SECONDS: ${API_SECURITY_SESSION_CACHE_TTL_SECONDS:-30}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/actuator/health"]
       interval: 20s

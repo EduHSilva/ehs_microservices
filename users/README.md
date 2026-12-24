@@ -61,6 +61,7 @@ Protegidas por `X-Internal-Token` (comparado a `internal.token`, segredo `INTERN
 - `GET /internal/profiles?ids=...` — perfis para o `fitness` e outros serviços.
 - `GET /internal/profiles/by-role?role=...` — perfis ativos com a role (usado pelo diretório de profissionais do `fitness`).
 - `GET /internal/profiles/by-email?email=...` — perfil por e-mail (convites de conta do `finances`).
+- `GET /internal/sessions/{id}` — status e `tokenVersion` atuais do usuário (consulta do gateway para revogação de sessão; usuário inexistente/excluído → 404).
 
 ## Testes
 
