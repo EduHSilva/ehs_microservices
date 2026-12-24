@@ -17,6 +17,12 @@ const (
 	domainNutritionist = "NUTRITIONIST"
 )
 
+// Pontos de injeção para testes do handler.
+var (
+	usersEnabled    = users.Enabled
+	listUsersByRole = users.ListByRole
+)
+
 // ProfessionalCard is the public directory entry shown to students.
 // Contact details beyond the display name stay out of this response.
 type ProfessionalCard struct {
@@ -43,14 +49,14 @@ func ListProfessionalsHandler(ctx *gin.Context) {
 		return
 	}
 
-	if !users.Enabled() {
+	if !usersEnabled() {
 		helper.SendSuccess(ctx, []ProfessionalCard{})
 		return
 	}
 
 	cards := make(map[string]*ProfessionalCard)
 	collect := func(role, domain string) error {
-		profiles, err := users.ListByRole(role)
+		profiles, err := listUsersByRole(role)
 		if err != nil {
 			return err
 		}

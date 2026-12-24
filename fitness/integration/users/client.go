@@ -50,13 +50,19 @@ type cacheEntry struct {
 	expires time.Time
 }
 
+type roleCacheEntry struct {
+	profiles []Profile
+	expires  time.Time
+}
+
 type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
 
-	mu    sync.RWMutex
-	cache map[string]cacheEntry
+	mu        sync.RWMutex
+	cache     map[string]cacheEntry
+	roleCache map[string]roleCacheEntry
 }
 
 var (
@@ -64,14 +70,22 @@ var (
 	client     *Client
 )
 
+func newClient(baseURL, token string, httpClient *http.Client) *Client {
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 3 * time.Second}
+	}
+	return &Client{
+		baseURL:   strings.TrimRight(baseURL, "/"),
+		token:     token,
+		http:      httpClient,
+		cache:     make(map[string]cacheEntry),
+		roleCache: make(map[string]roleCacheEntry),
+	}
+}
+
 func getClient() *Client {
 	clientOnce.Do(func() {
-		client = &Client{
-			baseURL: strings.TrimRight(os.Getenv("USERS_SERVICE_URL"), "/"),
-			token:   os.Getenv("INTERNAL_TOKEN"),
-			http:    &http.Client{Timeout: 3 * time.Second},
-			cache:   make(map[string]cacheEntry),
-		}
+		client = newClient(os.Getenv("USERS_SERVICE_URL"), os.Getenv("INTERNAL_TOKEN"), nil)
 	})
 	return client
 }
@@ -178,19 +192,35 @@ func List(ids []string) (map[string]Profile, error) {
 // ListByRole returns the active accounts that hold the given role. Used by the
 // professional directory (personal trainers and nutritionists).
 func ListByRole(role string) ([]Profile, error) {
+	return getClient().listByRole(role)
+}
+
+func (c *Client) listByRole(role string) ([]Profile, error) {
 	role = strings.TrimSpace(role)
 	if role == "" {
 		return []Profile{}, nil
 	}
 
+	if profiles, ok := c.roleFromCache(role); ok {
+		return copyProfiles(profiles), nil
+	}
+
 	var response envelope[[]Profile]
-	if err := getClient().get("/internal/profiles/by-role?role="+url.QueryEscape(role), &response); err != nil {
+	if err := c.get("/internal/profiles/by-role?role="+url.QueryEscape(role), &response); err != nil {
 		return nil, err
 	}
-	if response.Data == nil {
-		return []Profile{}, nil
+	profiles := response.Data
+	if profiles == nil {
+		profiles = []Profile{}
 	}
-	return response.Data, nil
+	c.storeRole(role, profiles)
+	return copyProfiles(profiles), nil
+}
+
+func copyProfiles(profiles []Profile) []Profile {
+	copied := make([]Profile, len(profiles))
+	copy(copied, profiles)
+	return copied
 }
 
 func (c *Client) get(path string, target any) error {
@@ -251,6 +281,26 @@ func (c *Client) store(key string, profile Profile, found bool) {
 	defer c.mu.Unlock()
 
 	c.cache[key] = cacheEntry{profile: profile, found: found, expires: time.Now().Add(defaultCacheTTL)}
+}
+
+func (c *Client) roleFromCache(role string) ([]Profile, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	entry, ok := c.roleCache[role]
+	if !ok || time.Now().After(entry.expires) {
+		return nil, false
+	}
+	return entry.profiles, true
+}
+
+func (c *Client) storeRole(role string, profiles []Profile) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	stored := make([]Profile, len(profiles))
+	copy(stored, profiles)
+	c.roleCache[role] = roleCacheEntry{profiles: stored, expires: time.Now().Add(defaultCacheTTL)}
 }
 
 // StudentEligible checks the account is active and still has the student role.
