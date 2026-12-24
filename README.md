@@ -90,7 +90,9 @@ Se existir um `docker-compose.override.yml` local (não versionado), o Compose o
 
 ## Build e testes
 
-Testes Java/Kotlin (não exigem Docker; usam mocks/H2 quando aplicável):
+Testes Java/Kotlin (usam mocks/H2 quando aplicável). O `budgets` possui um teste de
+integração com PostgreSQL real via Testcontainers, que exige Docker e é ignorado
+automaticamente quando o Docker não está disponível:
 
 ```bash
 # todos os módulos
