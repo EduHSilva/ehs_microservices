@@ -10,6 +10,7 @@ import com.edu.silva.study.domain.dto.responses.SimulationSummaryResponseDTO
 import com.edu.silva.study.domain.entities.Notes
 import com.edu.silva.study.domain.entities.Simulation
 import com.edu.silva.study.domain.entities.SimulationAttempt
+import com.edu.silva.study.domain.enums.StudyCreditFeature
 import com.edu.silva.study.infra.ai.GroqQuizClient
 import com.edu.silva.study.infra.config.UserContext
 import com.edu.silva.study.infra.exceptions.EntityNotFoundException
@@ -18,6 +19,7 @@ import com.edu.silva.study.repositories.NotesRepository
 import com.edu.silva.study.repositories.SimulationAttemptRepository
 import com.edu.silva.study.repositories.SimulationRepository
 import com.edu.silva.study.services.SimulationService
+import com.edu.silva.study.services.StudyCreditsService
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.data.domain.Page
@@ -35,11 +37,18 @@ class SimulationServiceImpl(
     private val simulationRepository: SimulationRepository,
     private val attemptRepository: SimulationAttemptRepository,
     private val groq: GroqQuizClient,
-    private val mapper: ObjectMapper
+    private val mapper: ObjectMapper,
+    private val creditsService: StudyCreditsService
 ) : SimulationService {
 
     override fun generate(request: SimulationGenerateRequestDTO): SimulationResponseDTO {
         val userId = UserContext.getUser()
+        return creditsService.withCredit(StudyCreditFeature.SIMULATION) {
+            generateInternal(userId, request)
+        }
+    }
+
+    private fun generateInternal(userId: UUID, request: SimulationGenerateRequestDTO): SimulationResponseDTO {
         val notes = resolveNotes(userId, request)
         if (notes.isEmpty()) {
             throw InvalidRequestException("Select at least one note or folder with notes")

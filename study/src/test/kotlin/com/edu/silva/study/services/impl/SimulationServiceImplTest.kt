@@ -55,7 +55,7 @@ class SimulationServiceImplTest {
             if (attempt.id == null) attempt.id = UUID.randomUUID()
             attempt
         }
-        service = SimulationServiceImpl(notesRepository, simulationRepository, attemptRepository, groq, ObjectMapper())
+        service = SimulationServiceImpl(notesRepository, simulationRepository, attemptRepository, groq, ObjectMapper(), StubStudyCreditsService())
         user = UUID.randomUUID()
         UserContext.setUser(user)
     }

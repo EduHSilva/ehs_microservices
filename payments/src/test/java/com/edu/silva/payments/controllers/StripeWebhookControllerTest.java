@@ -82,6 +82,19 @@ class StripeWebhookControllerTest {
     }
 
     @Test
+    void shouldMapStudyCallbackFailureAsInternalServerErrorWithoutLeakingDetails() throws Exception {
+        doThrow(new PaymentExceptions.StudyCallbackException("HTTP 500 em http://study"))
+                .when(paymentService).handleWebhook(eq(PAYLOAD), eq("sig"));
+
+        mockMvc.perform(post("/webhooks/stripe")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", "sig")
+                        .content(PAYLOAD))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("Falha ao confirmar crédito de estudo"));
+    }
+
+    @Test
     void shouldRejectMissingSignature() throws Exception {
         doThrow(new PaymentExceptions.InvalidWebhookSignatureException("Assinatura inválida"))
                 .when(paymentService).handleWebhook(eq(PAYLOAD), eq(null));

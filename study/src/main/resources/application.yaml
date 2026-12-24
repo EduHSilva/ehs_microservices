@@ -39,6 +39,14 @@ tasks:
   service:
     url: ${TASKS_SERVICE_URL:http://localhost:8686}
 study:
+  internal-token: ${INTERNAL_TOKEN:}
+  payments:
+    service-url: ${PAYMENTS_SERVICE_URL:http://localhost:8282}
+  credits:
+    free-review-limit: ${STUDY_FREE_REVIEW_LIMIT:1}
+    free-simulation-limit: ${STUDY_FREE_SIMULATION_LIMIT:1}
+    credit-price-cents: ${STUDY_CREDIT_PRICE_CENTS:500}
+    time-zone: ${STUDY_CREDITS_TIME_ZONE:America/Sao_Paulo}
   flashcard-audio:
     max-size-bytes: ${FLASHCARD_AUDIO_MAX_SIZE_BYTES:52428800}
 assistant:

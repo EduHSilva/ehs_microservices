@@ -50,6 +50,8 @@ class PaymentServiceTest {
     private BudgetsClient budgetsClient;
     @Mock
     private SubscriptionService subscriptionService;
+    @Mock
+    private StudyCreditService studyCreditService;
 
     private PaymentService service;
     private UUID budgetId;
@@ -59,7 +61,7 @@ class PaymentServiceTest {
     void setUp() {
         service = new PaymentService(
                 paymentLinkRepository, webhookEventRepository, stripeGateway, budgetsClient,
-                subscriptionService);
+                subscriptionService, studyCreditService);
         budgetId = UUID.randomUUID();
         userId = UUID.randomUUID();
     }
@@ -775,5 +777,59 @@ class PaymentServiceTest {
         verify(subscriptionService).handleSubscriptionWebhook(event);
         verify(webhookEventRepository, never()).saveAndFlush(any());
         verifyNoInteractions(paymentLinkRepository, budgetsClient);
+    }
+
+    @Test
+    void shouldRouteStudyCreditWebhookAndRecordEvent() {
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_study_1", "checkout.session.completed", "plink_study", "paid", 500L, "brl", "complete");
+        stubEvent(event);
+        stubEventSave();
+        when(webhookEventRepository.existsById("evt_study_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_study")).thenReturn(Optional.empty());
+        when(studyCreditService.handleWebhookEvent(event, "PAID", "plink_study")).thenReturn(true);
+
+        service.handleWebhook("payload", "sig");
+
+        verify(studyCreditService).handleWebhookEvent(event, "PAID", "plink_study");
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+        verifyNoInteractions(budgetsClient);
+        verify(paymentLinkRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void shouldNotRecordStudyWebhookWhenStudyCallbackFailsAndAllowIdempotentRetry() {
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_study_2", "checkout.session.completed", "plink_study", "paid", 500L, "brl", "complete");
+        stubEvent(event);
+        when(webhookEventRepository.existsById("evt_study_2")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_study")).thenReturn(Optional.empty());
+        when(studyCreditService.handleWebhookEvent(event, "PAID", "plink_study"))
+                .thenThrow(new PaymentExceptions.StudyCallbackException("HTTP 500"))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                .isInstanceOf(PaymentExceptions.StudyCallbackException.class);
+        verify(webhookEventRepository, never()).saveAndFlush(any());
+
+        stubEventSave();
+        service.handleWebhook("payload", "sig");
+
+        verify(studyCreditService, org.mockito.Mockito.times(2))
+                .handleWebhookEvent(event, "PAID", "plink_study");
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+    }
+
+    @Test
+    void shouldIncludeStudyCreditExpirationsInCutoffJob() {
+        Instant cutoff = Instant.parse("2026-01-01T00:00:00Z");
+        when(paymentLinkRepository.findByStatusAndCreatedDateBefore(
+                PaymentLinkStatus.ACTIVE, cutoff)).thenReturn(List.of());
+        when(studyCreditService.expirePendingBefore(cutoff)).thenReturn(2);
+
+        int expired = service.expireActiveLinksBefore(cutoff);
+
+        assertThat(expired).isEqualTo(2);
+        verify(studyCreditService).expirePendingBefore(cutoff);
     }
 }

@@ -15,7 +15,8 @@ class HibernateUserFilter : OncePerRequestFilter() {
     override fun shouldNotFilter(request: HttpServletRequest): Boolean {
         val path = request.requestURI
         return path.startsWith("/actuator/") || path.startsWith("/swagger-ui") ||
-            path.startsWith("/v3/api-docs") || path.startsWith("/ping")
+            path.startsWith("/v3/api-docs") || path.startsWith("/ping") ||
+            path == "/internal" || path.startsWith("/internal/")
     }
 
     @Throws(ServletException::class, IOException::class)
@@ -37,8 +38,17 @@ class HibernateUserFilter : OncePerRequestFilter() {
             return
         }
 
+        val isAdmin = request.getHeader("X-User-Roles")
+            .orEmpty()
+            .split(",")
+            .any { token ->
+                val normalized = token.trim()
+                normalized.equals("ADMIN", ignoreCase = true) ||
+                    normalized.equals("ROLE_ADMIN", ignoreCase = true)
+            }
+
         try {
-            UserContext.setUser(userId)
+            UserContext.setUser(userId, isAdmin)
             filterChain.doFilter(request, response)
         } finally {
             UserContext.clear()

@@ -1,15 +1,16 @@
 # Payments
 
-Serviço de pagamentos do EHS: **links de pagamento avulsos do Stripe** para os orçamentos (fluxo orquestrado pelo `budgets`) e **fundação de assinaturas** (catálogo de planos, Checkout/Portal do Stripe, webhooks de assinatura/fatura, entitlements internos e administração de assinaturas).
+Serviço de pagamentos do EHS: **links de pagamento avulsos do Stripe** para os orçamentos (fluxo orquestrado pelo `budgets`), **fundação de assinaturas** (catálogo de planos, Checkout/Portal do Stripe, webhooks de assinatura/fatura, entitlements internos e administração de assinaturas) e **créditos avulsos de Estudos** (R$ 5,00 por link de pagamento, com callback interno ao `study`).
 
 ## Estado atual
 
-- Porta `8282`; banco `payments` (PostgreSQL, Flyway `V1__init.sql` + `V2__payment_links.sql` + `V3__subscriptions.sql`, `ddl-auto=validate`); registrado no Eureka.
+- Porta `8282`; banco `payments` (PostgreSQL, Flyway `V1__init.sql` + `V2__payment_links.sql` + `V3__subscriptions.sql` + `V4__study_credit_purchases.sql`, `ddl-auto=validate`); registrado no Eureka.
 - Tabelas:
   - `payment_links` e `payment_webhook_events` (links avulsos dos orçamentos e idempotência de webhooks — compartilhada entre links e assinaturas).
   - `plans` (catálogo `FINANCES`/`BUDGETS`/`ALL`, preços em centavos por ciclo, `trial_days`, `entitled_apps`; seed no boot via `PlanCatalogSeeder`, também no perfil `test`).
   - `stripe_customers` (mapa 1:1 `user_id` ↔ `stripe_customer_id`).
   - `subscriptions` (usuário, plano, ciclo, status, ids opacos do Stripe, datas de período/carência/trial, `cancel_at_period_end`, id/expiração da sessão de checkout).
+  - `study_credit_purchases` (compras de crédito avulso de Estudos: `user_id`, link/URL do Stripe, valor fixo em centavos BRL, status `PENDING`/`PAID`/`EXPIRED`/`CANCELED`, `paid_at`).
 - **Nenhum dado de cartão** é recebido, armazenado ou trafegado (checkout e portal são hospedados pelo Stripe); não há payload completo do Stripe no banco, apenas metadados/ids/status/datas e ids de eventos processados.
 - `GET /` → texto `"Payment service on"` (via gateway: `GET /payments/`); `GET /actuator/health` expõe `health,info,metrics,loggers,logfile`.
 - Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o serviço sobe e health/ping funcionam; geração de link, webhook, checkout, portal e ações administrativas no Stripe respondem **503**. `GET /plans`, `GET /subscriptions/me`, `GET /internal/entitlements` e `GET /admin/subscriptions` continuam funcionando.
@@ -24,6 +25,16 @@ budgets -> payments POST /internal/payment-links (X-Internal-Token)
 payments -> Stripe API (Payment Link BRL, item inline, quantidade 1)
 Stripe -> payments POST /payments/webhooks/stripe (público no gateway, só este caminho)
 payments -> budgets POST /internal/budgets/payment-status (X-Internal-Token)
+```
+
+### Créditos avulsos de Estudos
+
+```
+frontend -> gateway -> study POST /study/credits/purchase (X-User-ID)
+study -> payments POST /internal/study/credit-purchases (X-Internal-Token)
+payments -> Stripe API (Payment Link BRL fixo 500 centavos, quantidade 1)
+Stripe -> payments POST /payments/webhooks/stripe (público no gateway)
+payments -> study POST /internal/study/credits/confirm (X-Internal-Token, idempotente)
 ```
 
 ### Assinaturas
@@ -53,16 +64,23 @@ Rotas de usuário (`/plans*`, `/subscriptions*`) exigem `X-User-ID` com UUID vá
   - Resposta (`200`): `{ "id", "budgetId", "stripePaymentLinkId", "url", "amountCents", "currency", "status", "paidAt", "createdAt" }`.
   - Falha de configuração do Stripe → **503**; erro/indisponibilidade do Stripe → **502** (mensagem genérica, sem detalhes internos).
 - `GET /internal/payment-links?budgetId=&userId=` — devolve o link mais recente do orçamento/usuário (com status atual) ou **404** se não houver.
+- `POST /internal/study/credit-purchases` — cria/reaproveita a compra de crédito avulso de Estudos (chamada pelo `study`).
+  Corpo: `{ "userId": uuid, "returnUrl": url? }` (`returnUrl` opcional, `http/https`, até 2048 caracteres).
+  - Valor fixo `payments.study-credit-amount-cents` (padrão `500` centavos) em `BRL`, produto `"Crédito de estudo"`.
+  - Idempotente por usuário/status: se existe compra `PENDING` do usuário, devolve a mesma compra/link **sem chamar o Stripe**; `PAID`/`EXPIRED`/`CANCELED` não são reaproveitados (uma nova compra gera novo link).
+  - Resposta (`200`): `{ "id", "userId", "stripePaymentLinkId", "url", "amountCents", "currency", "status", "paidAt", "createdAt" }`.
+  - Sem Stripe configurado → **503**; erro do Stripe → **502**; corpo inválido → **400**; rota não exposta no gateway (404) e exige `X-Internal-Token`. A URL do link não é logada.
 - `POST /webhooks/stripe` — webhook público (externo via gateway: `POST /payments/webhooks/stripe`). Recebe o corpo cru e o header `Stripe-Signature`.
   - Assinatura inválida/ausente → **400**; segredo não configurado → **503**; evento processado ou ignorado com sucesso → **200** (`{"received":true}`).
   - **Eventos de link de pagamento**: `checkout.session.completed` só marca o link como `PAID` quando `payment_status=paid` (e sem assinatura no evento); `checkout.session.async_payment_succeeded` também marca `PAID`. `checkout.session.expired` (com `payment_link` no objeto) marca o link `ACTIVE` como `EXPIRED` e `checkout.session.async_payment_failed` marca como `CANCELED`. Confere valor (`amount_total`) e moeda quando presentes no evento de `PAID`; divergência não marca `PAID`.
+  - **Eventos de crédito de estudo**: quando o `payment_link` do evento pertence a uma linha de `study_credit_purchases`, `checkout.session.completed` pago ou `async_payment_succeeded` marca a compra como `PAID` e chama o `study` (`POST /internal/study/credits/confirm` com `{purchaseId, userId, amountCents, currency, paidAt}`, `X-Internal-Token`); confere valor (`amount_total` == `amount_cents`) e moeda (`BRL`), e divergência/ausência **não** credita nem altera o status. Se o callback ao `study` falhar, a compra permanece `PAID`, o evento **não** é gravado como processado e a resposta é **500** para o Stripe reenviar; o retry reenvia o callback (o `study` credita de forma idempotente por `purchaseId`). `checkout.session.expired` marca `EXPIRED` e `async_payment_failed` marca `CANCELED` (somente a partir de `PENDING`), desativando o link no Stripe em best-effort, sem callback ao `study`. Links desconhecidos continuam sendo registrados como processados.
   - **Eventos de assinatura/fatura**: `checkout.session.completed` com `subscription`, `checkout.session.expired` de sessão de assinatura (sem `payment_link`), `customer.subscription.created/updated/deleted`, `invoice.paid`, `invoice.payment_failed` são encaminhados ao fluxo de assinaturas: o `payments` re-busca o estado canônico da assinatura no Stripe (`retrieveSubscription`), aplica o status local, vincula a assinatura à linha `PENDING` do checkout (por `stripe_checkout_session_id`, ou reaproveita `PENDING` do mesmo usuário/plano/ciclo ainda sem vínculo) ou cria a linha a partir de metadata (`userId`, `planCode`, `cycle`) / mapa `stripe_customers` / price id configurado. `checkout.session.expired` de checkout de assinatura marca a linha `PENDING` correspondente como `CANCELED` (sem re-buscar o Stripe).
   - Link desconhecido ou tipo de evento não tratado é registrado como processado e responde **200**; eventos `EXPIRED`/`CANCELED` para links que não estão mais `ACTIVE` são ignorados (o status não é rebaixado).
   - Evento reproduzido (`event_id` já em `payment_webhook_events`) → **200 sem efeito**.
   - Ao marcar `PAID`, `EXPIRED` ou `CANCELED` em link de pagamento, chama o `budgets` (`POST /internal/budgets/payment-status`) com `{budgetId, paymentLinkId, paymentStatus, paidAt}` (`paidAt` só em `PAID`). Se o callback falhar, o evento **não** é gravado como processado e a resposta é **500** para o Stripe reenviar; o retry reenvia o callback e só então grava o evento. Em `EXPIRED`/`CANCELED` o link do Stripe também é desativado em best-effort.
   - Em eventos de assinatura, o `event_id` só é gravado depois de o processamento local concluir; falha ao re-buscar/aplicar no Stripe devolve **502/503** e o Stripe reenvia. O estado local é sempre derivado do estado canônico re-buscado no Stripe, nunca do payload do evento.
   - Timeouts curtos (~5 s) nas chamadas ao Stripe/budgets/users.
-- Job agendado de expiração (`@Scheduled`): procura links `ACTIVE` criados há mais que `PAYMENTS_LINK_TTL_DAYS` (padrão 7 dias; `<= 0` desliga) a cada `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` (padrão 300000 = 5 min), notifica o `budgets` com `EXPIRED`, marca o link como `EXPIRED` e desativa o link no Stripe em best-effort. Se o callback falhar, o link permanece `ACTIVE` para nova tentativa no próximo ciclo; um link que falhar não impede os demais.
+- Job agendado de expiração (`@Scheduled`): procura links `ACTIVE` criados há mais que `PAYMENTS_LINK_TTL_DAYS` (padrão 7 dias; `<= 0` desliga) a cada `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` (padrão 300000 = 5 min), notifica o `budgets` com `EXPIRED`, marca o link como `EXPIRED` e desativa o link no Stripe em best-effort. Se o callback falhar, o link permanece `ACTIVE` para nova tentativa no próximo ciclo; um link que falhar não impede os demais. No mesmo ciclo, compras de crédito de estudo `PENDING` mais antigas que o mesmo TTL são marcadas `EXPIRED` (com desativação do link em best-effort); falha em uma compra mantém `PENDING` para o próximo ciclo.
 
 ### Assinaturas — catálogo, checkout, portal e "me"
 
@@ -229,6 +247,8 @@ Todas exigem `X-User-ID` + `X-User-Roles` com `ADMIN` (**401** sem identidade, *
 | `USERS_SERVICE_URL` | `payments.users-service-url` | Base do `users` para `GET /internal/profiles` (padrão `http://localhost:8181`; no compose `http://users:8181`). |
 | `INTERNAL_TOKEN` | `payments.internal-token` | Segredo compartilhado das rotas internas, do callback ao `budgets` e da consulta ao `users`. |
 | `BUDGETS_SERVICE_URL` | `payments.budgets-service-url` | Base do `budgets` (padrão `http://localhost:8383`). |
+| `STUDY_SERVICE_URL` | `payments.study-service-url` | Base do `study` para o callback de confirmação de crédito (padrão `http://localhost:9191`; no compose `http://study:9191`). |
+| `STUDY_CREDIT_PRICE_CENTS` | `payments.study-credit-amount-cents` | Valor do crédito avulso de Estudos em centavos BRL (padrão `500`; deve ser igual ao configurado no `study`). |
 | `PAYMENTS_LINK_TTL_DAYS` | `payments.link-ttl-days` | Validade em dias dos links `ACTIVE` antes do job marcá-los como `EXPIRED` (padrão 7; `<= 0` desliga). |
 | `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` | `payments.expiration-check-interval-ms` | Intervalo do job de expiração em milissegundos (padrão `300000` = 5 min). |
 | `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` | — | Conexão PostgreSQL (compose). |
@@ -240,7 +260,7 @@ Todas exigem `X-User-ID` + `X-User-Roles` com `ADMIN` (**401** sem identidade, *
 - Rotas de usuário derivam o usuário exclusivamente de `X-User-ID` (injetado pelo gateway a partir do JWT); nunca aceitam `userId` do corpo/query. Usuário só enxerga a própria assinatura/portal/entitlements.
 - Rotas `ADMIN` exigem `X-User-Roles` contendo `ADMIN` (gateway bloqueia `/payments/admin/**` para não-ADMIN com **403** e o serviço revalida com **403**); rotas `/internal/**` não são expostas pelo gateway (404) e exigem `X-Internal-Token`. O webhook continua sendo o único caminho público do serviço no gateway.
 - O webhook rejeita payload sem assinatura válida (400) e é idempotente por `event_id`; para assinaturas o estado local nunca confia no payload, sempre re-busca o estado canônico no Stripe.
-- LGPD: a função `lgpd_purge_user` do banco `payments` apaga `payment_links`, `subscriptions` e `stripe_customers` do titular por `user_id` (metadados do cliente incluídos) e é instalada no boot; `payment_webhook_events` não tem dados pessoais (só ids de eventos). A função SQL **não** chama o Stripe: o Stripe Customer/assinatura/faturas permanecem na conta Stripe após a purga local (limitação operacional — ver abaixo).
+- LGPD: a função `lgpd_purge_user` do banco `payments` apaga `payment_links`, `subscriptions`, `stripe_customers` e `study_credit_purchases` do titular por `user_id` (metadados do cliente incluídos) e é instalada no boot; `payment_webhook_events` não tem dados pessoais (só ids de eventos). A função SQL **não** chama o Stripe: o Stripe Customer/assinatura/faturas permanecem na conta Stripe após a purga local (limitação operacional — ver abaixo).
 
 ## Limitações conhecidas
 
@@ -250,6 +270,7 @@ Todas exigem `X-User-ID` + `X-User-Roles` com `ADMIN` (**401** sem identidade, *
 - Sem cache de entitlements: cada consulta lê assinaturas/planos e, na rota interna, consulta `users` em best-effort (timeout curto).
 - `lgpd_purge_user` purga apenas o banco local (`subscriptions`/`stripe_customers`); a exclusão do Stripe Customer e de assinaturas/faturas no Stripe precisa ser feita fora do fluxo SQL (painel/API do Stripe ou rotina operacional futura). Eventos de webhook já processados permanecem em `payment_webhook_events` sem dados pessoais.
 - A listagem ADMIN carrega as assinaturas filtradas por plano/ciclo/usuário e aplica o filtro de status efetivo em memória antes de paginar (adequado ao volume atual; pode migrar para consulta SQL quando crescer).
+- Créditos de estudo: o preço é fixo por env e deve coincidir entre `study` e `payments`; a compra `PENDING` é reaproveitada mesmo que o `returnUrl` mude; não há estorno/cancelamento manual pelo usuário (links expiram pelo job ou pelo Stripe). A compra só aparece em `study_credit_purchases` (não há listagem administrativa de compras nesta fase).
 - Em produção é necessário cadastrar a URL pública `https://<domínio>/payments/webhooks/stripe` no painel do Stripe (eventos de checkout, assinatura e fatura) e configurar as chaves live/segredo do webhook.
 
 ## Build e testes

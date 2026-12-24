@@ -56,7 +56,7 @@ class StudyFixesTest {
         val attemptRepository = Mockito.mock(com.edu.silva.study.repositories.SimulationAttemptRepository::class.java)
         Mockito.`when`(simulationRepository.saveAndFlush(Mockito.any(com.edu.silva.study.domain.entities.Simulation::class.java)))
             .thenAnswer { it.arguments[0] }
-        val service = SimulationServiceImpl(notesRepository, simulationRepository, attemptRepository, groq, ObjectMapper())
+        val service = SimulationServiceImpl(notesRepository, simulationRepository, attemptRepository, groq, ObjectMapper(), StubStudyCreditsService())
 
         val response = service.generate(SimulationGenerateRequestDTO(noteIds = listOf(noteId)))
 

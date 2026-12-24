@@ -11,7 +11,9 @@ import com.edu.silva.study.repositories.NotesRepository
 import com.edu.silva.study.repositories.SimulationAttemptRepository
 import com.edu.silva.study.repositories.SimulationRepository
 import com.edu.silva.study.services.SimulationService
+import com.edu.silva.study.services.StudyCreditsService
 import com.edu.silva.study.services.impl.SimulationServiceImpl
+import com.edu.silva.study.services.impl.StubStudyCreditsService
 import com.fasterxml.jackson.databind.ObjectMapper
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
@@ -42,6 +44,9 @@ class SimulationPersistenceTest {
 
         @Bean
         fun groqQuizClient(): GroqQuizClient = Mockito.mock(GroqQuizClient::class.java)
+
+        @Bean
+        fun studyCreditsService(): StudyCreditsService = StubStudyCreditsService()
     }
 
     @Autowired

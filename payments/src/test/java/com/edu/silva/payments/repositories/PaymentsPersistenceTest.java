@@ -2,7 +2,9 @@ package com.edu.silva.payments.repositories;
 
 import com.edu.silva.payments.domain.entities.PaymentLink;
 import com.edu.silva.payments.domain.entities.PaymentWebhookEvent;
+import com.edu.silva.payments.domain.entities.StudyCreditPurchase;
 import com.edu.silva.payments.domain.enums.PaymentLinkStatus;
+import com.edu.silva.payments.domain.enums.StudyCreditPurchaseStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,10 +27,14 @@ class PaymentsPersistenceTest {
     @Autowired
     private PaymentWebhookEventRepository webhookEventRepository;
 
+    @Autowired
+    private StudyCreditPurchaseRepository studyCreditPurchaseRepository;
+
     @BeforeEach
     void cleanUp() {
         paymentLinkRepository.deleteAll();
         webhookEventRepository.deleteAll();
+        studyCreditPurchaseRepository.deleteAll();
     }
 
     private PaymentLink link(UUID budgetId, UUID userId, String stripeId, PaymentLinkStatus status) {
@@ -113,5 +119,34 @@ class PaymentsPersistenceTest {
 
         assertThat(paymentLinkRepository.findByStatusAndCreatedDateBefore(
                 PaymentLinkStatus.ACTIVE, Instant.now().minusSeconds(3600))).isEmpty();
+    }
+
+    @Test
+    void shouldPersistStudyCreditPurchasesAndQueryByIdempotencyKeys() {
+        UUID userId = UUID.randomUUID();
+        StudyCreditPurchase purchase = new StudyCreditPurchase();
+        purchase.setUserId(userId);
+        purchase.setStripePaymentLinkId("plink_study_1");
+        purchase.setUrl("https://checkout.stripe.com/c/pay/plink_study_1");
+        purchase.setAmountCents(500L);
+        purchase.setCurrency("BRL");
+        purchase.setStatus(StudyCreditPurchaseStatus.PENDING);
+        purchase = studyCreditPurchaseRepository.saveAndFlush(purchase);
+
+        assertThat(purchase.getId()).isNotNull();
+        assertThat(purchase.getCreatedDate()).isNotNull();
+        assertThat(studyCreditPurchaseRepository.findByStripePaymentLinkId("plink_study_1"))
+                .isPresent()
+                .get()
+                .extracting(StudyCreditPurchase::getStatus)
+                .isEqualTo(StudyCreditPurchaseStatus.PENDING);
+        assertThat(studyCreditPurchaseRepository.findFirstByUserIdAndStatusOrderByCreatedDateDesc(
+                userId, StudyCreditPurchaseStatus.PENDING)).isPresent();
+        assertThat(studyCreditPurchaseRepository.findFirstByUserIdAndStatusOrderByCreatedDateDesc(
+                userId, StudyCreditPurchaseStatus.PAID)).isEmpty();
+        assertThat(studyCreditPurchaseRepository.findByStatusAndCreatedDateBefore(
+                StudyCreditPurchaseStatus.PENDING, Instant.now().plusSeconds(60))).hasSize(1);
+        assertThat(studyCreditPurchaseRepository.findByStatusAndCreatedDateBefore(
+                StudyCreditPurchaseStatus.PENDING, Instant.now().minusSeconds(3600))).isEmpty();
     }
 }

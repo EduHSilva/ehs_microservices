@@ -38,19 +38,22 @@ public class PaymentService {
     private final StripePaymentGateway stripeGateway;
     private final BudgetsClient budgetsClient;
     private final SubscriptionService subscriptionService;
+    private final StudyCreditService studyCreditService;
 
     public PaymentService(
             PaymentLinkRepository paymentLinkRepository,
             PaymentWebhookEventRepository webhookEventRepository,
             StripePaymentGateway stripeGateway,
             BudgetsClient budgetsClient,
-            SubscriptionService subscriptionService
+            SubscriptionService subscriptionService,
+            StudyCreditService studyCreditService
     ) {
         this.paymentLinkRepository = paymentLinkRepository;
         this.webhookEventRepository = webhookEventRepository;
         this.stripeGateway = stripeGateway;
         this.budgetsClient = budgetsClient;
         this.subscriptionService = subscriptionService;
+        this.studyCreditService = studyCreditService;
     }
 
     public PaymentLinkResponse createPaymentLink(CreatePaymentLinkRequest request) {
@@ -134,16 +137,16 @@ public class PaymentService {
         }
 
         var optionalLink = paymentLinkRepository.findByStripePaymentLinkId(event.stripePaymentLinkId());
-        if (optionalLink.isEmpty()) {
-            recordProcessed(event);
-            return;
-        }
-
-        PaymentLink link = optionalLink.get();
-        if (PaymentLinkStatus.PAID.name().equals(targetStatus)) {
-            handlePaidEvent(event, link);
+        if (optionalLink.isPresent()) {
+            PaymentLink link = optionalLink.get();
+            if (PaymentLinkStatus.PAID.name().equals(targetStatus)) {
+                handlePaidEvent(event, link);
+            } else {
+                handleClosedEvent(link, PaymentLinkStatus.valueOf(targetStatus));
+            }
         } else {
-            handleClosedEvent(link, PaymentLinkStatus.valueOf(targetStatus));
+            // Pode ser uma compra de crédito avulso de estudo (Payment Link próprio).
+            studyCreditService.handleWebhookEvent(event, targetStatus, event.stripePaymentLinkId());
         }
 
         recordProcessed(event);
@@ -165,6 +168,7 @@ public class PaymentService {
                 // Mantém o link ACTIVE para nova tentativa no próximo ciclo.
             }
         }
+        expired += studyCreditService.expirePendingBefore(cutoff);
         return expired;
     }
 

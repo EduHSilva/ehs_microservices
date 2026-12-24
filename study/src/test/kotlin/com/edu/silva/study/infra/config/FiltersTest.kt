@@ -119,7 +119,8 @@ class FiltersTest {
             "/actuator/health",
             "/swagger-ui/index.html",
             "/v3/api-docs/swagger-config",
-            "/ping"
+            "/ping",
+            "/internal/study/credits/confirm"
         )
 
         for (path in excludedPaths) {
@@ -153,6 +154,81 @@ class FiltersTest {
 
         assertThat(chainCalled).isFalse()
         assertThat(response.status).isEqualTo(401)
+    }
+
+    @Test
+    fun `user filter sets admin flag from X-User-Roles and clears it`() {
+        val request = MockHttpServletRequest("GET", "/credits")
+        request.addHeader("X-User-ID", UUID.randomUUID().toString())
+        request.addHeader("X-User-Roles", "USER, admin")
+        var adminSeenInChain = false
+
+        userFilter.doFilter(request, MockHttpServletResponse(), userFilterChain {
+            adminSeenInChain = UserContext.isAdmin()
+        })
+
+        assertThat(adminSeenInChain).isTrue()
+        assertThat(UserContext.isAdmin()).isFalse()
+    }
+
+    @Test
+    fun `user filter keeps non admin user as regular when roles absent or without admin`() {
+        for (roles in listOf(null, "USER", "STUDY")) {
+            val request = MockHttpServletRequest("GET", "/credits")
+            request.addHeader("X-User-ID", UUID.randomUUID().toString())
+            if (roles != null) request.addHeader("X-User-Roles", roles)
+            var adminSeenInChain = true
+
+            userFilter.doFilter(request, MockHttpServletResponse(), userFilterChain {
+                adminSeenInChain = UserContext.isAdmin()
+            })
+
+            assertThat(adminSeenInChain).describedAs("roles=$roles").isFalse()
+        }
+    }
+
+    @Test
+    fun `internal token filter rejects missing or wrong token and accepts valid one`() {
+        val filter = InternalTokenFilter("segredo")
+        val request = MockHttpServletRequest("POST", "/internal/study/credits/confirm")
+        val denied = MockHttpServletResponse()
+        var chainCalled = false
+        filter.doFilter(request, denied, FilterChain { _, _ -> chainCalled = true })
+        assertThat(chainCalled).isFalse()
+        assertThat(denied.status).isEqualTo(403)
+        assertThat(denied.contentAsString).contains("Acesso interno não autorizado")
+
+        val wrong = MockHttpServletRequest("POST", "/internal/study/credits/confirm")
+        wrong.addHeader("X-Internal-Token", "outro")
+        val wrongResponse = MockHttpServletResponse()
+        filter.doFilter(wrong, wrongResponse, FilterChain { _, _ -> chainCalled = true })
+        assertThat(chainCalled).isFalse()
+        assertThat(wrongResponse.status).isEqualTo(403)
+
+        val valid = MockHttpServletRequest("POST", "/internal/study/credits/confirm")
+        valid.addHeader("X-Internal-Token", "segredo")
+        val validResponse = MockHttpServletResponse()
+        filter.doFilter(valid, validResponse, FilterChain { _, _ -> chainCalled = true })
+        assertThat(chainCalled).isTrue()
+        assertThat(validResponse.status).isEqualTo(200)
+
+        val public = MockHttpServletRequest("GET", "/credits")
+        val publicResponse = MockHttpServletResponse()
+        var publicCalled = false
+        filter.doFilter(public, publicResponse, FilterChain { _, _ -> publicCalled = true })
+        assertThat(publicCalled).isTrue()
+    }
+
+    @Test
+    fun `internal token filter fails closed when token not configured`() {
+        val filter = InternalTokenFilter("")
+        val request = MockHttpServletRequest("POST", "/internal/study/credits/confirm")
+        request.addHeader("X-Internal-Token", "")
+        val response = MockHttpServletResponse()
+        var chainCalled = false
+        filter.doFilter(request, response, FilterChain { _, _ -> chainCalled = true })
+        assertThat(chainCalled).isFalse()
+        assertThat(response.status).isEqualTo(403)
     }
 
     @Test

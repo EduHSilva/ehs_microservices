@@ -1,6 +1,7 @@
 package com.edu.silva.study.infra.exceptions
 
 import com.edu.silva.common.DefaultResponse
+import com.edu.silva.study.domain.dto.responses.PlanLimitExceededResponse
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -23,6 +24,36 @@ class GlobalExceptionsHandler {
     @ExceptionHandler(InvalidRequestException::class)
     fun handleInvalidRequest(ex: InvalidRequestException): ResponseEntity<DefaultResponse<Void>> {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(DefaultResponse<Void>(ex.message))
+    }
+
+    @ExceptionHandler(ConflictException::class)
+    fun handleConflict(ex: ConflictException): ResponseEntity<DefaultResponse<Void>> {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(DefaultResponse<Void>(ex.message))
+    }
+
+    @ExceptionHandler(PlanLimitExceededException::class)
+    fun handlePlanLimitExceeded(ex: PlanLimitExceededException): ResponseEntity<PlanLimitExceededResponse> {
+        return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(
+            PlanLimitExceededResponse(
+                code = "PLAN_LIMIT_EXCEEDED",
+                feature = ex.feature,
+                limit = ex.limit,
+                current = ex.current,
+                message = ex.message ?: "Limite do plano atingido"
+            )
+        )
+    }
+
+    @ExceptionHandler(UpstreamUnavailableException::class)
+    fun handleUpstreamUnavailable(ex: UpstreamUnavailableException): ResponseEntity<DefaultResponse<Void>> {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+            .body(DefaultResponse<Void>("Serviço de pagamentos indisponível"))
+    }
+
+    @ExceptionHandler(UpstreamGatewayException::class)
+    fun handleUpstreamGateway(ex: UpstreamGatewayException): ResponseEntity<DefaultResponse<Void>> {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+            .body(DefaultResponse<Void>("Falha ao criar cobrança no provedor de pagamentos"))
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException::class)
