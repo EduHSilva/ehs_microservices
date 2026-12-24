@@ -26,6 +26,16 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     @Query(value = "select * from users where lower(email) = lower(:email) limit 1", nativeQuery = true)
     Optional<User> findAnyByEmail(@Param("email") String email);
 
+    /** CPF único entre usuários não excluídos (o {@code @SQLRestriction} vale na query derivada). */
+    boolean existsByCpf(String cpf);
+
+    /**
+     * Busca o dono do vínculo Google pelo claim {@code sub}, ignorando o soft delete
+     * para que contas DELETED continuem bloqueadas e o índice único seja respeitado.
+     */
+    @Query(value = "select * from users where google_sub = :googleSub limit 1", nativeQuery = true)
+    Optional<User> findAnyByGoogleSub(@Param("googleSub") String googleSub);
+
     long countByStatus(UserStatus status);
 
     long countByCompanyIsNull();

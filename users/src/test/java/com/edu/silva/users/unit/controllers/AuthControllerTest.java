@@ -2,9 +2,11 @@ package com.edu.silva.users.unit.controllers;
 
 import com.auth0.jwt.interfaces.DecodedJWT;
 import com.edu.silva.common.enums.AppScope;
+import com.edu.silva.common.DefaultResponse;
 import com.edu.silva.users.controllers.AuthController;
 import com.edu.silva.users.domain.dtos.requests.AuthRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ChangePasswordRequestDTO;
+import com.edu.silva.users.domain.dtos.requests.GoogleLinkRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.RegisterRequestDTO;
 import com.edu.silva.users.domain.dtos.responses.LoginResponseDTO;
 import com.edu.silva.users.domain.dtos.responses.UserResponseDTO;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
@@ -28,14 +31,19 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AuthControllerTest {
 
     private RestTestClient client;
+    private AuthController controller;
 
     @Mock
     private UserService userService;
@@ -45,7 +53,8 @@ class AuthControllerTest {
 
     @BeforeEach
     void setUp() {
-        client = RestTestClient.bindToController(new AuthController(userService, tokenService))
+        controller = new AuthController(userService, tokenService);
+        client = RestTestClient.bindToController(controller)
                 .configureServer(builder -> builder.setControllerAdvice(new GlobalExceptionsHandler()))
                 .defaultHeader("ContentType", "application/json")
                 .build();
@@ -125,7 +134,7 @@ class AuthControllerTest {
     void shouldAcceptRegistrationWithGenericResponse() {
         RegisterRequestDTO requestDTO = new RegisterRequestDTO(
                 "admin@gmail.com", RandomStringUtils.random(10),
-                RandomStringUtils.random(10), UserRole.BUDGETS, null);
+                RandomStringUtils.random(10), "52998224725", UserRole.BUDGETS, null);
 
         client.post()
                 .uri("/auth/register")
@@ -138,7 +147,128 @@ class AuthControllerTest {
                                 + "Se já possui conta, faça login para solicitar o novo acesso")
                 .jsonPath("$.data").doesNotExist();
 
-        org.mockito.Mockito.verify(userService).save(any(RegisterRequestDTO.class));
+        verify(userService).save(any(RegisterRequestDTO.class));
+    }
+
+    @Test
+    void shouldRejectRegistrationWithoutCpf() {
+        client.post()
+                .uri("/auth/register")
+                .body(new RegisterRequestDTO(
+                        "admin@gmail.com", "Eduardo", "senha123", null, UserRole.BUDGETS, null))
+                .exchange()
+                .expectStatus().isBadRequest();
+
+        org.mockito.Mockito.verifyNoInteractions(userService);
+    }
+
+    @Test
+    void shouldRejectRegistrationWithInvalidCpf() {
+        RegisterRequestDTO requestDTO = new RegisterRequestDTO(
+                "admin@gmail.com", "Eduardo", "senha123", "11111111111", UserRole.BUDGETS, null);
+        org.mockito.Mockito.doThrow(new CustomExceptions.BadRequestException(
+                        "CPF inválido: informe 11 dígitos válidos"))
+                .when(userService).save(any(RegisterRequestDTO.class));
+
+        client.post()
+                .uri("/auth/register")
+                .body(requestDTO)
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("CPF inválido: informe 11 dígitos válidos");
+    }
+
+    @Test
+    void shouldReturnConflictWhenCpfIsDuplicated() {
+        RegisterRequestDTO requestDTO = new RegisterRequestDTO(
+                "admin@gmail.com", "Eduardo", "senha123", "52998224725", UserRole.BUDGETS, null);
+        org.mockito.Mockito.doThrow(new CustomExceptions.ConflictException("CPF já cadastrado"))
+                .when(userService).save(any(RegisterRequestDTO.class));
+
+        client.post()
+                .uri("/auth/register")
+                .body(requestDTO)
+                .exchange()
+                .expectStatus().isEqualTo(409)
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("CPF já cadastrado");
+    }
+
+    @Test
+    void shouldRejectGoogleLoginWhenAccountIsNotLinked() {
+        AuthRequestDTO request = new AuthRequestDTO(null, null, "google-token", AppScope.FINANCES, null);
+        when(userService.login(any(AuthRequestDTO.class)))
+                .thenThrow(new CustomExceptions.GoogleAccountNotLinkedException());
+
+        client.post()
+                .uri("/auth/login")
+                .body(request)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo(
+                        "Conta Google não vinculada. Entre com e-mail e senha e vincule o Google no seu perfil.");
+    }
+
+    @Test
+    void shouldLinkGoogleAccount() {
+        UUID id = UUID.randomUUID();
+        DecodedJWT jwt = mock(DecodedJWT.class);
+        when(jwt.getSubject()).thenReturn(id.toString());
+        when(tokenService.verify("current-token")).thenReturn(jwt);
+
+        client.post()
+                .uri("/auth/google/link")
+                .header("Authorization", "Bearer current-token")
+                .body(new GoogleLinkRequestDTO("google-token"))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Conta Google vinculada com sucesso");
+
+        verify(userService).linkGoogle(id, new GoogleLinkRequestDTO("google-token"));
+    }
+
+    @Test
+    void shouldUnlinkGoogleAccount() {
+        UUID id = UUID.randomUUID();
+        DecodedJWT jwt = mock(DecodedJWT.class);
+        when(jwt.getSubject()).thenReturn(id.toString());
+        when(tokenService.verify("current-token")).thenReturn(jwt);
+
+        client.delete()
+                .uri("/auth/google/unlink")
+                .header("Authorization", "Bearer current-token")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Conta Google desvinculada com sucesso");
+
+        verify(userService).unlinkGoogle(id);
+    }
+
+    @Test
+    void shouldExposeProfileAndGoogleStateOnMe() {
+        UUID id = UUID.randomUUID();
+        User user = new User("Edu", "edu@test.com", "encoded", List.of(UserRole.FINANCES));
+        user.setId(id);
+        user.setCpf("52998224725");
+        user.setGoogleSub("g-sub");
+        user.setGoogleEmail("google@test.com");
+        DecodedJWT jwt = mock(DecodedJWT.class);
+        when(tokenService.verify("current-token")).thenReturn(jwt);
+        when(jwt.getSubject()).thenReturn(id.toString());
+        when(jwt.getAudience()).thenReturn(List.of("FINANCES"));
+        when(tokenService.generateToken(eq(user), eq(AppScope.FINANCES))).thenReturn("fresh-token");
+
+        ResponseEntity<DefaultResponse<LoginResponseDTO>> response = controller.me(user, "Bearer current-token");
+        LoginResponseDTO data = response.getBody().getData();
+
+        assertEquals("52998224725", data.cpf());
+        assertTrue(data.googleLinked());
+        assertEquals("google@test.com", data.googleEmail());
+        assertEquals("fresh-token", data.token());
     }
 
     @Test

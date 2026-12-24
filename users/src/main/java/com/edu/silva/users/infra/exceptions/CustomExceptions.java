@@ -49,6 +49,12 @@ public class CustomExceptions {
         }
     }
 
+    public static class GoogleAccountNotLinkedException extends RuntimeException {
+        public GoogleAccountNotLinkedException() {
+            super("Conta Google não vinculada. Entre com e-mail e senha e vincule o Google no seu perfil.");
+        }
+    }
+
     public static class EntityNotFoundException extends RuntimeException {
         public EntityNotFoundException(String entityName, Object id) {
             super(id == null ? String.format("%s não encontrado", entityName) : String.format("%s não encontrado: %s", entityName, id));

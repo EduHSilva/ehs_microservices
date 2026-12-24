@@ -111,7 +111,7 @@ class UserServiceImplTest {
     @Test
     void shouldSaveUserSuccessfully() {
         RegisterRequestDTO dto = new RegisterRequestDTO(
-                "Edu@test.com", "Eduardo", "123", UserRole.BUDGETS, null
+                "Edu@test.com", "Eduardo", "123", "529.982.247-25", UserRole.BUDGETS, null
         );
 
         when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
@@ -124,6 +124,7 @@ class UserServiceImplTest {
 
         assertEquals("Eduardo", saved.getUsername());
         assertEquals("edu@test.com", saved.getEmail());
+        assertEquals("52998224725", saved.getCpf());
         assertEquals(UserStatus.WAITING_CONFIRMATION, saved.getStatus());
 
         verify(producer, times(1)).publishMessageEmail(any(User.class));
@@ -135,7 +136,7 @@ class UserServiceImplTest {
         Company company = new Company();
         company.setId(companyID);
         RegisterRequestDTO dto = new RegisterRequestDTO(
-                "edu@test.com", "Eduardo", "123", UserRole.BUDGETS, companyID
+                "edu@test.com", "Eduardo", "123", "52998224725", UserRole.BUDGETS, companyID
         );
 
         when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
@@ -158,7 +159,7 @@ class UserServiceImplTest {
     void shouldThrowWhenCompanyNotFound() {
         UUID companyID = UUID.randomUUID();
         RegisterRequestDTO dto = new RegisterRequestDTO(
-                "edu@test.com", "Eduardo", "123", UserRole.BUDGETS, companyID
+                "edu@test.com", "Eduardo", "123", "52998224725", UserRole.BUDGETS, companyID
         );
 
         when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
@@ -169,13 +170,44 @@ class UserServiceImplTest {
     }
 
     @Test
+    void shouldRejectInvalidCpfOnRegister() {
+        RegisterRequestDTO dto = new RegisterRequestDTO(
+                "edu@test.com", "Eduardo", "123", "111.111.111-11", UserRole.BUDGETS, null
+        );
+
+        CustomExceptions.BadRequestException ex = assertThrows(CustomExceptions.BadRequestException.class,
+                () -> service.save(dto));
+
+        assertEquals("CPF inválido: informe 11 dígitos válidos", ex.getMessage());
+        verify(repository, never()).save(any());
+        verifyNoInteractions(producer);
+    }
+
+    @Test
+    void shouldRejectDuplicatedCpfOnRegister() {
+        RegisterRequestDTO dto = new RegisterRequestDTO(
+                "edu@test.com", "Eduardo", "123", "529.982.247-25", UserRole.BUDGETS, null
+        );
+
+        when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
+        when(repository.existsByCpf("52998224725")).thenReturn(true);
+
+        CustomExceptions.ConflictException ex = assertThrows(CustomExceptions.ConflictException.class,
+                () -> service.save(dto));
+
+        assertEquals("CPF já cadastrado", ex.getMessage());
+        verify(repository, never()).save(any());
+        verifyNoInteractions(producer);
+    }
+
+    @Test
     void shouldNotCreateDuplicateNorSendEmailForExistingAccountOnRegister() {
         User existing = new User("Edu", "edu@test.com", "encoded", new java.util.ArrayList<>(List.of(UserRole.STUDY)));
         existing.setId(UUID.randomUUID());
         existing.setStatus(UserStatus.OK);
 
         RegisterRequestDTO dto = new RegisterRequestDTO(
-                "EDU@test.com", "Eduardo", "outra-senha", UserRole.FINANCES, null
+                "EDU@test.com", "Eduardo", "outra-senha", "52998224725", UserRole.FINANCES, null
         );
 
         when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.of(existing));
@@ -199,7 +231,7 @@ class UserServiceImplTest {
 
         when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.of(existing));
 
-        service.save(new RegisterRequestDTO("edu@test.com", "Edu", "123", UserRole.FINANCES, null));
+        service.save(new RegisterRequestDTO("edu@test.com", "Edu", "123", "52998224725", UserRole.FINANCES, null));
 
         verify(repository, never()).save(any());
         verify(producer, never()).publishAppAccessEmail(any(), any(), any(), any());
@@ -213,7 +245,7 @@ class UserServiceImplTest {
 
         when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.of(existing));
 
-        service.save(new RegisterRequestDTO("edu@test.com", "Edu", "123", UserRole.FINANCES, null));
+        service.save(new RegisterRequestDTO("edu@test.com", "Edu", "123", "52998224725", UserRole.FINANCES, null));
 
         verify(repository, never()).save(any());
         verify(producer, never()).publishAppAccessEmail(any(), any(), any(), any());
@@ -223,7 +255,7 @@ class UserServiceImplTest {
     @Test
     void shouldThrowWhenUserRegistersAsAdmin() {
         RegisterRequestDTO dto = new RegisterRequestDTO(
-                "Eduardo", "edu@test.com", "123", UserRole.ADMIN, null
+                "Eduardo", "edu@test.com", "123", "52998224725", UserRole.ADMIN, null, null
         );
 
         assertThrows(CustomExceptions.InvalidRoleException.class, () -> service.save(dto));
@@ -564,6 +596,7 @@ class UserServiceImplTest {
     @Test
     void shouldExportUsersCsv() {
         User user = new User("Edu", "edu@test.com", "123", Collections.singletonList(UserRole.BUDGETS));
+        user.setCpf("52998224725");
         Company company = new Company();
         company.setName("Test");
         user.setCompany(company);
@@ -573,7 +606,9 @@ class UserServiceImplTest {
         String csv = service.exportCsv(null, null, null);
 
         assertTrue(csv.contains("username"));
+        assertTrue(csv.contains("cpf"));
         assertTrue(csv.contains("edu@test.com"));
+        assertTrue(csv.contains("52998224725"));
     }
 
     @Test
@@ -1070,4 +1105,29 @@ class UserServiceImplTest {
 
         verify(repository, never()).save(any());
     }
+
+    @Test
+    void shouldExposeProfileAndGoogleStateOnLoginResponse() {
+        User user = new User("Edu", "edu@test.com", "encoded", List.of(UserRole.FINANCES));
+        user.setId(UUID.randomUUID());
+        user.setStatus(UserStatus.OK);
+        user.setCpf("52998224725");
+        user.setGoogleSub("g-sub");
+        user.setGoogleEmail("google@test.com");
+        Authentication authentication = mock(Authentication.class);
+
+        when(authentication.getPrincipal()).thenReturn(user);
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(authentication);
+        when(tokenService.generateToken(user, AppScope.FINANCES)).thenReturn("jwt-token");
+        when(repository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        LoginResponseDTO result = service.login(
+                new AuthRequestDTO("edu@test.com", "123", null, AppScope.FINANCES, null)).orElseThrow();
+
+        assertEquals("52998224725", result.cpf());
+        assertTrue(result.googleLinked());
+        assertEquals("google@test.com", result.googleEmail());
+    }
+
 }

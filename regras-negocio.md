@@ -40,12 +40,29 @@
   (não 401) para os fronts não derrubarem a sessão. A troca persiste só o hash e
   incrementa `tokenVersion`, encerrando as demais sessões; a sessão que fez a troca
   recebe um token novo na resposta (mesmo `aud` do token usado na chamada).
-- Login com Google exige `email_verified = true`. E-mail desconhecido é **provisionado no
-  primeiro login**: conta `OK`, sem senha local (o acesso é só pelo Google até definir
-  uma senha pelo "esqueci minha senha"), `username` vindo do `name` do payload e somente
-  roles de auto-cadastro (`AppScope.signupRoles()`): no `FITNESS` apenas `HEALTH_USER`;
-  `HEALTH_PERSONAL`/`HEALTH_NUTRITIONIST` exigem o cadastro completo. Contas
-  `BLOCKED`/`DELETED` nunca são recriadas.
+- Cadastro (`POST /auth/register`) exige **CPF** para qualquer role: normalizado para 11
+  dígitos e validado pelos dígitos verificadores; inválido → **400** `CPF inválido: informe 11 dígitos válidos`;
+  repetido entre contas não `DELETED` → **409** `CPF já cadastrado`. O CPF é único por
+  conta (índice único parcial `WHERE cpf IS NOT NULL AND status <> 'DELETED'`); contas
+  legadas/admin sem CPF continuam válidas para login. O CPF é exposto apenas no próprio
+  perfil (`/auth/me`, login) e em respostas ADMIN (`UserResponseDTO`/export), nunca em
+  rotas públicas ou perfis internos.
+- Login com Google exige `email_verified = true` e **somente contas já vinculadas**: o
+  vínculo é pelo `sub` do ID token (`google_sub`), não pelo e-mail; não há provisionamento
+  automático para e-mail desconhecido nem criação de conta no primeiro login. `sub` não
+  vinculado → **401** `Conta Google não vinculada. Entre com e-mail e senha e vincule o Google no seu perfil.`.
+  O `sub` pertence a no máximo uma conta e cada conta tem no máximo um Google vinculado;
+  o e-mail do Google não precisa ser igual ao e-mail da conta. Contas `BLOCKED`/`DELETED`
+  não logam nem são recriadas.
+- Vínculo com Google: `POST /auth/google/link` (autenticado, campo `tokenGmail`) exige
+  token válido e `sub` livre; reenviar o mesmo `sub` é idempotente; usuário já vinculado a
+  outro Google → **409** `Já existe uma conta Google vinculada. Desvincule antes de vincular outra.`;
+  `sub` de outra conta → **409** `Conta Google já vinculada a outro usuário`. O cadastro
+  aceita `tokenGmail` opcional e faz o vínculo na criação com as mesmas validações/conflitos.
+  `DELETE /auth/google/unlink` é idempotente quando não há vínculo, mas é bloqueado (**409**
+  `Defina uma senha antes de desvincular o Google: a conta ficaria sem método de acesso`)
+  para contas sem senha local. `/auth/me` e o login expõem `googleLinked`/`googleEmail`
+  do próprio usuário.
 - `tokenVersion` (`ver` no JWT) é incrementado ao trocar senha, alterar roles,
   bloquear, confirmar acesso a app e "sair de todas as sessões".
 - O `ver`/status é validado pelo `users` nos próprios endpoints e pelo gateway (via
@@ -104,12 +121,15 @@
 - As páginas `/user/confirm/{id}` e `/user/app-access` são estáticas (mesmo padrão do
   reset) e chamam a API; `GET /users/confirm/{id}` é público no gateway e não devolve
   dados do usuário.
+- Vínculo de conta Google é no nível da **conta** (não do app): `POST /auth/google/link`
+  e `DELETE /auth/google/unlink` exigem JWT, atuam sempre no usuário autenticado e não
+  adicionam roles nem alteram senha. Depois de vinculado, o login com `tokenGmail` para
+  qualquer app usa o mesmo fluxo de role/vínculo de acesso descrito acima.
 
 ## 4. Empresas
 
-- Cada usuário pode ter **uma** empresa; ela é criada no cadastro (e no provisionamento
-  pelo Google) apenas para `BUDGETS`, `HEALTH_PERSONAL` e `HEALTH_NUTRITIONIST` (nome
-  derivado do usuário).
+- Cada usuário pode ter **uma** empresa; ela é criada no cadastro apenas para
+  `BUDGETS`, `HEALTH_PERSONAL` e `HEALTH_NUTRITIONIST` (nome derivado do usuário).
 - A empresa pode ser renomeada pelo dono (`PUT /companies/{id}`).
 - Excluir a empresa exclui (soft delete) todos os usuários dela.
 - Listagem/consulta/exportação de empresas é **ADMIN-only** (`@OnlyAdmin` no service,

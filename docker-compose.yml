@@ -153,6 +153,7 @@ services:
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-local-internal-token}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_CPF: ${ADMIN_CPF:-52998224725}
     ports:
       - "8181:8181"
 

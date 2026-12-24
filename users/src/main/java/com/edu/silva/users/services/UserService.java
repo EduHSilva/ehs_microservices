@@ -6,6 +6,7 @@ import com.edu.silva.users.domain.dtos.requests.AuthRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ChangePasswordRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ConfirmTokenRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ForgotPasswordRequestDTO;
+import com.edu.silva.users.domain.dtos.requests.GoogleLinkRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.RegisterRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ResetPasswordRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.UpdateUserRequestDTO;
@@ -68,6 +69,15 @@ public interface UserService {
     void resetPassword(ResetPasswordRequestDTO dto);
 
     LoginResponseDTO changePassword(UUID id, AppScope app, ChangePasswordRequestDTO dto);
+
+    /**
+     * Vincula uma conta Google à conta autenticada, identificando-a pelo claim
+     * {@code sub} do ID token (não pelo e-mail).
+     */
+    void linkGoogle(UUID userId, GoogleLinkRequestDTO dto);
+
+    /** Desvincula a conta Google do usuário autenticado (idempotente). */
+    void unlinkGoogle(UUID userId);
 
     /**
      * Autentica por senha ou Google e emite o token da aplicação. Retorna
