@@ -29,10 +29,10 @@ import java.util.UUID
 @Transactional(readOnly = true)
 class DashboardServiceImpl(
     private val notesRepository: NotesRepository,
-    @Value("\${tasks.service.url:http://localhost:8686}") tasksServiceUrl: String
+    @param:Value("\${tasks.service.url:http://localhost:8686}") tasksServiceUrl: String
 ) : DashboardService {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val tasksClient = RestClient.builder()
+    private var tasksClient = RestClient.builder()
         .baseUrl(tasksServiceUrl)
         .requestFactory(SimpleClientHttpRequestFactory().apply {
             setConnectTimeout(Duration.ofSeconds(3))

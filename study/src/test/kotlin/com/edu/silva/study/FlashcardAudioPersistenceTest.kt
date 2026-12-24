@@ -10,20 +10,26 @@ import com.edu.silva.study.infra.config.UserContext
 import com.edu.silva.study.repositories.FlashcardAudioRepository
 import com.edu.silva.study.repositories.FlashcardDeckRepository
 import com.edu.silva.study.repositories.FlashcardRepository
+import com.edu.silva.study.services.FlashcardAudioValidator
 import com.edu.silva.study.services.FlashcardService
+import com.edu.silva.study.services.impl.FlashcardServiceImpl
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase
+import org.springframework.context.annotation.Import
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.annotation.Transactional
 import java.util.Date
 import java.util.UUID
 
-@SpringBootTest
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
+@Import(FlashcardServiceImpl::class, FlashcardAudioValidator::class)
 @Transactional
 class FlashcardAudioPersistenceTest {
 

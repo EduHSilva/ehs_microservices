@@ -1,6 +1,7 @@
 package com.edu.silva.study.infra.review
 
 import com.edu.silva.study.infra.exceptions.InvalidRequestException
+import com.sun.net.httpserver.HttpServer
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.PDPageContentStream
@@ -14,6 +15,8 @@ import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 import java.lang.reflect.InvocationTargetException
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URI
 
 class DocumentTextExtractorTest {
@@ -419,4 +422,147 @@ class DocumentTextExtractorTest {
             assertThat(normalizeGoogleDocs(url)).describedAs(url).isEqualTo(url)
         }
     }
+    private fun startHttpServer(): HttpServer {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            try {
+                exchange.requestHeaders["Host"]?.firstOrNull()
+                when (exchange.requestURI.path) {
+                    "/redirect" -> {
+                        exchange.responseHeaders.add("Location", "/doc.txt")
+                        exchange.sendResponseHeaders(302, -1)
+                    }
+                    "/cross-host" -> {
+                        exchange.responseHeaders.add("Location", "http://second.example/doc.txt")
+                        exchange.sendResponseHeaders(302, -1)
+                    }
+                    "/chunked.txt" -> {
+                        exchange.responseHeaders.add("Content-Type", "text/plain; charset=utf-8")
+                        exchange.sendResponseHeaders(200, 0)
+                        exchange.responseBody.use { it.write("chunked body".toByteArray(Charsets.UTF_8)) }
+                    }
+                    "/missing" -> {
+                        exchange.sendResponseHeaders(404, -1)
+                    }
+                    else -> {
+                        exchange.responseHeaders.add("Content-Type", "text/plain; charset=utf-8")
+                        val body = "conteudo do link".toByteArray(Charsets.UTF_8)
+                        exchange.sendResponseHeaders(200, body.size.toLong())
+                        exchange.responseBody.use { it.write(body) }
+                    }
+                }
+            } finally {
+                exchange.close()
+            }
+        }
+        server.start()
+        return server
+    }
+
+    private fun useLocalServer(
+        server: HttpServer,
+        hostAddresses: Map<String, String>,
+        opened: MutableList<Triple<String, Boolean, String>>,
+        resolvedHosts: MutableList<String>
+    ) {
+        extractor.hostResolver = { host ->
+            resolvedHosts.add(host)
+            listOf(InetAddress.getByName(hostAddresses.getValue(host)))
+        }
+        extractor.socketOpener = { address, _, host, https ->
+            opened.add(Triple(address.hostAddress, https, host))
+            Socket().apply {
+                connect(InetSocketAddress("127.0.0.1", server.address.port), 2_000)
+                soTimeout = 5_000
+            }
+        }
+    }
+
+    @Test
+    fun `extractUrl resolves once and connects to the validated address instead of re-resolving hostname`() {
+        val server = startHttpServer()
+        try {
+            val opened = mutableListOf<Triple<String, Boolean, String>>()
+            val resolved = mutableListOf<String>()
+            useLocalServer(server, mapOf("public.example" to "93.184.216.34"), opened, resolved)
+
+            val text = extractor.extractUrl("http://public.example/doc.txt")
+
+            assertThat(text).isEqualTo("conteudo do link")
+            assertThat(resolved).containsExactly("public.example")
+            assertThat(opened).containsExactly(Triple("93.184.216.34", false, "public.example"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `extractUrl follows redirects validating and pinning each destination`() {
+        val server = startHttpServer()
+        try {
+            val opened = mutableListOf<Triple<String, Boolean, String>>()
+            val resolved = mutableListOf<String>()
+            useLocalServer(
+                server,
+                mapOf("public.example" to "93.184.216.34", "second.example" to "93.184.216.36"),
+                opened,
+                resolved
+            )
+
+            val text = extractor.extractUrl("http://public.example/cross-host")
+
+            assertThat(text).isEqualTo("conteudo do link")
+            assertThat(resolved).containsExactly("public.example", "second.example")
+            assertThat(opened).containsExactly(
+                Triple("93.184.216.34", false, "public.example"),
+                Triple("93.184.216.36", false, "second.example")
+            )
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `extractUrl reads relative redirect and supports chunked responses`() {
+        val server = startHttpServer()
+        try {
+            val opened = mutableListOf<Triple<String, Boolean, String>>()
+            val resolved = mutableListOf<String>()
+            useLocalServer(server, mapOf("public.example" to "93.184.216.34"), opened, resolved)
+
+            assertThat(extractor.extractUrl("http://public.example/redirect")).isEqualTo("conteudo do link")
+            assertThat(extractor.extractUrl("http://public.example/chunked.txt")).isEqualTo("chunked body")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `extractUrl marks https requests and surfaces non-success status`() {
+        val server = startHttpServer()
+        try {
+            val opened = mutableListOf<Triple<String, Boolean, String>>()
+            val resolved = mutableListOf<String>()
+            useLocalServer(server, mapOf("public.example" to "93.184.216.34"), opened, resolved)
+
+            assertThat(extractor.extractUrl("https://public.example/doc.txt")).isEqualTo("conteudo do link")
+            assertThat(opened.single().second).isTrue()
+
+            assertThatThrownBy { extractor.extractUrl("http://public.example/missing") }
+                .isInstanceOf(InvalidRequestException::class.java)
+                .hasMessage("O link respondeu 404. Verifique se o documento está público.")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `extractUrl blocks internal address returned by resolver for a public hostname`() {
+        extractor.hostResolver = { listOf(InetAddress.getByName("10.0.0.1")) }
+
+        assertThatThrownBy { extractor.extractUrl("http://rebind.example/doc.txt") }
+            .isInstanceOf(InvalidRequestException::class.java)
+            .hasMessage("O link aponta para um endereço interno e não pode ser analisado.")
+    }
+
 }
