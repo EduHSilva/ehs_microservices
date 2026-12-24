@@ -137,7 +137,7 @@ public class StatementImportServiceImpl implements StatementImportService {
 
     @Override @Transactional(readOnly = true)
     public List<TransactionImportAuditResponse> audit(UUID transactionId) {
-        Transaction transaction = transactions.findById(transactionId)
+        Transaction transaction = transactions.findByIdIncludingDeleted(transactionId)
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException("Transaction", transactionId));
         if (transaction.getAccountId() != null) accountService.requireAccess(transaction.getAccountId());
         return auditRepository.findAllByTransactionIdAndUserIdOrderByCreatedAtAsc(transactionId, transaction.getUserId())

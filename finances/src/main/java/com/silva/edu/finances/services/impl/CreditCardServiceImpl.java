@@ -163,6 +163,8 @@ public class CreditCardServiceImpl implements CreditCardService {
             throw new IllegalArgumentException("Payment value must be greater than zero");
         if (request.date() == null)
             throw new IllegalArgumentException("Payment date is required");
+        if (request.date().isAfter(today()))
+            throw new IllegalArgumentException("Payment date cannot be in the future");
 
         CreditCardInvoiceService.Invoice invoice = invoices.invoice(card, invoices.ledger(card, owner, request.date()), month);
         if (hasPendingPurchase(card, month))

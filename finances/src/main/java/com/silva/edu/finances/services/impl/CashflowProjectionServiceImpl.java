@@ -140,7 +140,7 @@ public class CashflowProjectionServiceImpl implements CashflowProjectionService 
                 "Recorrências mensais e parcelas ativas são projetadas nas datas cadastradas (exceto as de cartão).",
                 "Compras de cartão não saem na data da compra: cada fatura em aberto entra como uma saída no vencimento (atrasada, amanhã).",
                 "Transferências entram na própria data e a média variável ignora transferências e pagamentos de fatura.",
-                "Fluxo variável usa médias de seis meses completos, excluindo transações vinculadas a recorrências.",
+                "Fluxo variável usa médias de seis meses completos de lançamentos NORMAL, excluindo compras de cartão, transferências, pagamentos de fatura e transações vinculadas a recorrências.",
                 "Estimativas são distribuídas diariamente; não representam saldo realizado."), series, items);
     }
 

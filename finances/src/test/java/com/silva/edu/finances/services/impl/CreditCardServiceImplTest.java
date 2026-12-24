@@ -462,6 +462,20 @@ class CreditCardServiceImplTest {
     }
 
     @Test
+    void payInvoiceRejectsFuturePaymentDate() {
+        stubCardAndOwner();
+        LocalDate futureDate = LocalDate.now(ZoneOffset.UTC).plusDays(1);
+
+        assertThatThrownBy(() -> service.payInvoice(cardId, "2026-11",
+                new InvoicePaymentRequest(BigDecimal.TEN, futureDate)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Payment date cannot be in the future");
+
+        verifyNoInteractions(invoices, transactions);
+        verify(cards, never()).save(any());
+    }
+
+    @Test
     void payInvoiceRejectsPendingCardPurchasesInCycle() {
         stubCardAndOwner();
         YearMonth month = YearMonth.of(2026, 11);
