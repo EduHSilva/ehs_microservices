@@ -50,7 +50,7 @@ class BudgetServiceImplTest {
         MockitoAnnotations.openMocks(this);
         service = new BudgetServiceImpl(
                 repository, clientRepository, tenantFilter, paymentsClient,
-                "https://app.example.com", "/app/budgets/approval/");
+                "https://app.example.com", "/app/budgets/approval/", 30);
 
         userId = UUID.randomUUID();
         budgetId = UUID.randomUUID();

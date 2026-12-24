@@ -59,11 +59,14 @@ public class Budget implements Serializable {
     private Integer kanbanOrder;
 
     /**
-     * Token do link público de aprovação. É gerado na criação e nunca muda,
-     * para que links já compartilhados continuem válidos.
+     * Token do link público de aprovação. É gerado na criação e só muda quando
+     * o dono regenera o link; a expiração fica em {@link #approvalTokenExpiresAt}.
      */
     @Column(name = "approval_token", unique = true)
     private UUID approvalToken;
+
+    @Column(name = "approval_token_expires_at")
+    private Instant approvalTokenExpiresAt;
 
     @OneToMany(mappedBy = "budget", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Item> items = new ArrayList<>();

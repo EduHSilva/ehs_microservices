@@ -21,7 +21,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -56,7 +55,6 @@ class BudgetServiceImplCoverageTest {
     @Mock
     private PaymentsClient paymentsClient;
 
-    @InjectMocks
     private BudgetServiceImpl service;
 
     private UUID userId;
@@ -67,6 +65,9 @@ class BudgetServiceImplCoverageTest {
 
     @BeforeEach
     void setUp() {
+        service = new BudgetServiceImpl(
+                repository, clientRepository, tenantFilter, paymentsClient,
+                "https://app.example.com", "/app/budgets/approval/", 30);
         userId = UUID.randomUUID();
         budgetId = UUID.randomUUID();
         clientId = UUID.randomUUID();

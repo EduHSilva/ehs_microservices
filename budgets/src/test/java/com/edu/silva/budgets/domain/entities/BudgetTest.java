@@ -30,6 +30,7 @@ class BudgetTest {
         UUID id = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         UUID approvalToken = UUID.randomUUID();
+        Instant approvalExpiresAt = Instant.parse("2026-12-30T12:00:00Z");
         Date date = new Date();
         Client client = new Client();
         client.setId(UUID.randomUUID());
@@ -48,6 +49,7 @@ class BudgetTest {
         budget.setUserId(userId);
         budget.setKanbanOrder(2);
         budget.setApprovalToken(approvalToken);
+        budget.setApprovalTokenExpiresAt(approvalExpiresAt);
 
         assertThat(budget.getId()).isEqualTo(id);
         assertThat(budget.getCreatedDate()).isEqualTo(date);
@@ -62,6 +64,7 @@ class BudgetTest {
         assertThat(budget.getUserId()).isEqualTo(userId);
         assertThat(budget.getKanbanOrder()).isEqualTo(2);
         assertThat(budget.getApprovalToken()).isEqualTo(approvalToken);
+        assertThat(budget.getApprovalTokenExpiresAt()).isEqualTo(approvalExpiresAt);
         assertThat(budget.getPaymentStatus()).isEqualTo(PaymentStatus.NONE);
         assertThat(budget.getPaymentUrl()).isNull();
         assertThat(budget.getPaymentLinkId()).isNull();

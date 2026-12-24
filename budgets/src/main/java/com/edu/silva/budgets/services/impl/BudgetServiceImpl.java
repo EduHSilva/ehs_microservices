@@ -33,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -48,6 +49,7 @@ public class BudgetServiceImpl implements BudgetService {
     private static final String CURRENCY_BRL = "BRL";
     private static final String DEFAULT_PUBLIC_URL = "http://localhost";
     private static final String DEFAULT_APPROVAL_PATH = "/app/budgets/approval/";
+    private static final long DEFAULT_PUBLIC_LINK_TTL_DAYS = 30;
 
     private final BudgetRepository repository;
     private final ClientRepository clientRepository;
@@ -55,6 +57,7 @@ public class BudgetServiceImpl implements BudgetService {
     private final PaymentsClient paymentsClient;
     private final String publicUrl;
     private final String approvalPath;
+    private final long publicLinkTtlDays;
 
     public BudgetServiceImpl(
             BudgetRepository repository,
@@ -62,7 +65,8 @@ public class BudgetServiceImpl implements BudgetService {
             TenantFilter tenantFilter,
             PaymentsClient paymentsClient,
             @Value("${budgets.public-url:http://localhost}") String publicUrl,
-            @Value("${budgets.approval-path:/app/budgets/approval/}") String approvalPath
+            @Value("${budgets.approval-path:/app/budgets/approval/}") String approvalPath,
+            @Value("${budgets.public-link-ttl-days:30}") long publicLinkTtlDays
     ) {
         this.repository = repository;
         this.clientRepository = clientRepository;
@@ -70,6 +74,8 @@ public class BudgetServiceImpl implements BudgetService {
         this.paymentsClient = paymentsClient;
         this.publicUrl = publicUrl;
         this.approvalPath = approvalPath;
+        this.publicLinkTtlDays = publicLinkTtlDays > 0
+                ? publicLinkTtlDays : DEFAULT_PUBLIC_LINK_TTL_DAYS;
     }
 
     @Override
@@ -84,11 +90,11 @@ public class BudgetServiceImpl implements BudgetService {
         Budget budget = new Budget();
         budget.setStatus(BudgetStatus.DRAFT);
         budget.setUserId(userId);
-        budget.setApprovalToken(UUID.randomUUID());
+        budget.setValidate(dto.validate());
+        rotateApprovalToken(budget);
         budget.setTitle(dto.title());
         budget.setDescription(dto.description());
         budget.setObservations(dto.observations());
-        budget.setValidate(dto.validate());
         budget.setTerms(dto.terms());
         budget.setClient(client);
 
@@ -145,15 +151,20 @@ public class BudgetServiceImpl implements BudgetService {
                         budget.setStatus(dto.status());
                     }
 
-                    // Orçamentos antigos podem não ter token; garante o link público
-                    // a partir da primeira edição/envio.
+                    boolean validateChanged = dto.validate() != budget.getValidate();
+                    budget.setValidate(dto.validate());
+
+                    // Orçamentos antigos podem não ter token/expiração; garante o link
+                    // público a partir da primeira edição/envio.
                     if (budget.getApprovalToken() == null) {
-                        budget.setApprovalToken(UUID.randomUUID());
+                        rotateApprovalToken(budget);
+                    } else if (budget.getApprovalTokenExpiresAt() == null || validateChanged) {
+                        budget.setApprovalTokenExpiresAt(
+                                calculateApprovalExpiry(dto.validate(), Instant.now()));
                     }
 
                     budget.setTitle(dto.title());
                     budget.setDescription(dto.description());
-                    budget.setValidate(dto.validate());
                     budget.setTerms(dto.terms());
                     budget.setObservations(dto.observations());
 
@@ -200,8 +211,10 @@ public class BudgetServiceImpl implements BudgetService {
 
     @Override
     public BudgetResponseDTO findByApprovalToken(UUID token) {
-        return new BudgetResponseDTO(repository.findByApprovalToken(token)
-                .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(Budget.class.getSimpleName(), token)));
+        Budget budget = repository.findByApprovalToken(token)
+                .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(Budget.class.getSimpleName(), token));
+        requireActivePublicLink(budget);
+        return new BudgetResponseDTO(budget);
     }
 
     @Override
@@ -214,6 +227,7 @@ public class BudgetServiceImpl implements BudgetService {
 
         Budget budget = repository.findByApprovalToken(token)
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(Budget.class.getSimpleName(), token));
+        requireActivePublicLink(budget);
 
         if (!budget.getStatus().canTransitionTo(decision)) {
             throw new CustomExceptions.InvalidStatusException(
@@ -222,6 +236,20 @@ public class BudgetServiceImpl implements BudgetService {
         }
 
         budget.setStatus(decision);
+        return new BudgetResponseDTO(repository.save(budget));
+    }
+
+    @Override
+    @Transactional
+    public BudgetResponseDTO regenerateApprovalToken(UUID id) {
+        tenantFilter.apply();
+        UUID userId = UserContext.getUser();
+
+        Budget budget = repository.findByIdAndUserId(id, userId)
+                .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(
+                        Budget.class.getSimpleName(), id));
+
+        rotateApprovalToken(budget);
         return new BudgetResponseDTO(repository.save(budget));
     }
 
@@ -248,9 +276,7 @@ public class BudgetServiceImpl implements BudgetService {
 
         long amountCents = calculateAmountCents(budget);
 
-        if (budget.getApprovalToken() == null) {
-            budget.setApprovalToken(UUID.randomUUID());
-        }
+        ensureApprovalToken(budget);
         String returnUrl = buildReturnUrl(budget.getApprovalToken());
         Client client = budget.getClient();
         String clientName = client == null ? null : client.getName();
@@ -312,6 +338,33 @@ public class BudgetServiceImpl implements BudgetService {
             budget.setPaidAt(request.paidAt() != null ? request.paidAt() : Instant.now());
         }
         repository.save(budget);
+    }
+
+    private void rotateApprovalToken(Budget budget) {
+        budget.setApprovalToken(UUID.randomUUID());
+        budget.setApprovalTokenExpiresAt(
+                calculateApprovalExpiry(budget.getValidate(), Instant.now()));
+    }
+
+    private void ensureApprovalToken(Budget budget) {
+        if (budget.getApprovalToken() == null) {
+            rotateApprovalToken(budget);
+        } else if (budget.getApprovalTokenExpiresAt() == null) {
+            budget.setApprovalTokenExpiresAt(
+                    calculateApprovalExpiry(budget.getValidate(), Instant.now()));
+        }
+    }
+
+    private Instant calculateApprovalExpiry(int validate, Instant reference) {
+        long days = validate > 0 ? validate : publicLinkTtlDays;
+        return reference.plus(days, ChronoUnit.DAYS);
+    }
+
+    private void requireActivePublicLink(Budget budget) {
+        Instant expiresAt = budget.getApprovalTokenExpiresAt();
+        if (expiresAt != null && !expiresAt.isAfter(Instant.now())) {
+            throw new CustomExceptions.GoneException("Link público expirado");
+        }
     }
 
     private long calculateAmountCents(Budget budget) {

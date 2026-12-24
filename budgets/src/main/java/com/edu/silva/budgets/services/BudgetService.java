@@ -23,6 +23,9 @@ public interface BudgetService {
     /** Aprova ou recusa o orçamento pelo token público. */
     BudgetResponseDTO decideByApprovalToken(UUID token, BudgetStatus decision);
 
+    /** Gera um novo token/expiração para o link público, invalidando o anterior. */
+    BudgetResponseDTO regenerateApprovalToken(UUID id);
+
     /** Gera (ou reutiliza) o link de pagamento Stripe do orçamento do usuário autenticado. */
     BudgetResponseDTO createPaymentLink(UUID id);
 

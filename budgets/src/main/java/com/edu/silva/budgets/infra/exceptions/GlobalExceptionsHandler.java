@@ -49,6 +49,11 @@ public class GlobalExceptionsHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new DefaultResponse<Void>(ex.getMessage()));
     }
 
+    @ExceptionHandler(CustomExceptions.GoneException.class)
+    public ResponseEntity<@NonNull DefaultResponse<Void>> handleGone(CustomExceptions.GoneException ex) {
+        return ResponseEntity.status(HttpStatus.GONE).body(new DefaultResponse<Void>(ex.getMessage()));
+    }
+
     @ExceptionHandler(CustomExceptions.PaymentIntegrationException.class)
     public ResponseEntity<@NonNull DefaultResponse<Void>> handlePaymentIntegration(
             CustomExceptions.PaymentIntegrationException ex) {

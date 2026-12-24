@@ -29,6 +29,12 @@ public class CustomExceptions {
         }
     }
 
+    public static class GoneException extends RuntimeException {
+        public GoneException(String message) {
+            super(message);
+        }
+    }
+
     public static class PaymentIntegrationException extends RuntimeException {
         private final int status;
 

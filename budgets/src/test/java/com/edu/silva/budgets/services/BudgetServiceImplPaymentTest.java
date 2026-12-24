@@ -63,7 +63,7 @@ class BudgetServiceImplPaymentTest {
     void setUp() {
         service = new BudgetServiceImpl(
                 repository, clientRepository, tenantFilter, paymentsClient,
-                "https://app.example.com", "/app/budgets/approval/");
+                "https://app.example.com", "/app/budgets/approval/", 30);
         userId = UUID.randomUUID();
         budgetId = UUID.randomUUID();
         approvalToken = UUID.randomUUID();
@@ -293,7 +293,7 @@ class BudgetServiceImplPaymentTest {
     void shouldGenerateApprovalTokenWhenMissingAndNormalizeReturnUrl() {
         BudgetServiceImpl customService = new BudgetServiceImpl(
                 repository, clientRepository, tenantFilter, paymentsClient,
-                "https://app.example.com///", "custom/approval/");
+                "https://app.example.com///", "custom/approval/", 30);
         budget.setApprovalToken(null);
         stubFound(budget);
         stubCreateSuccess();
