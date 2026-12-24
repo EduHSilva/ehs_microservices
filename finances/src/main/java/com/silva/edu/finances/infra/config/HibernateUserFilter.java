@@ -47,6 +47,7 @@ public class HibernateUserFilter extends OncePerRequestFilter {
 
         try {
             UserContext.setUser(userId);
+            UserContext.setRoles(request.getHeader("X-User-Roles"));
             entityManager.unwrap(Session.class)
                     .enableFilter("userFilter")
                     .setParameter("userId", userId);

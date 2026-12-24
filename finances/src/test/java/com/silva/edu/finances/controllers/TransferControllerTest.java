@@ -163,4 +163,25 @@ class TransferControllerTest {
 
         verify(service).delete(transferId);
     }
+
+    @Test
+    void returns402PlanLimitExceededWhenCreatingTransferOnFreePlan() {
+        when(service.create(any(TransferRequest.class)))
+                .thenThrow(new CustomExceptions.PlanLimitExceededException(
+                        "transfers", 0, null, "Transferências disponíveis apenas no plano pago."));
+
+        client.post().uri("/transfers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"fromAccountId":"ACC-1","toAccountId":"ACC-2","value":100.00,"date":"2026-11-10"}
+                        """)
+                .exchange()
+                .expectStatus().isEqualTo(org.springframework.http.HttpStatus.PAYMENT_REQUIRED)
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("PLAN_LIMIT_EXCEEDED")
+                .jsonPath("$.feature").isEqualTo("transfers")
+                .jsonPath("$.limit").isEqualTo(0)
+                .jsonPath("$.current").isEmpty()
+                .jsonPath("$.message").isEqualTo("Transferências disponíveis apenas no plano pago.");
+    }
 }

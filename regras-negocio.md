@@ -95,10 +95,11 @@
   token de outra aplicação → 403; tarefa de outra origem → 404.
 - Rotas `/internal/**` são bloqueadas no gateway com 404, mesmo com token válido. As
   consultas internas `fitness -> users` (`/internal/profiles*`), `assistant -> finances`
-  (`/internal/assistant/**`), `budgets -> payments` (`/internal/payment-links`) e
-  `payments -> budgets` (`/internal/budgets/payment-status`) usam o segredo compartilhado
-  `X-Internal-Token` (comparação em tempo constante; ausente/errado/blank → 403, falha
-  fechada) e nunca são expostas ao cliente; o `finances` também consulta
+  (`/internal/assistant/**`), `budgets -> payments` (`/internal/payment-links`),
+  `finances -> payments` (`/internal/entitlements?userId=`, usado pelos gates de plano)
+  e `payments -> budgets` (`/internal/budgets/payment-status`) usam o segredo
+  compartilhado `X-Internal-Token` (comparação em tempo constante; ausente/errado/blank
+  → 403, falha fechada) e nunca são expostas ao cliente; o `finances` também consulta
   `/internal/profiles` do `users` para vincular convites a contas existentes.
 - No `fitness`, o gateway garante apenas `aud` + role `HEALTH_*`; o serviço valida o
   vínculo aluno ↔ profissional, o domínio (treinos vs dieta) e o modo somente leitura do
@@ -152,7 +153,9 @@
   as contas podem ser compartilhadas por convite: o dono e os membros `ACTIVE` acessam os
   dados da conta, categorias visíveis incluem os usuários das contas compartilhadas ativas
   (edição/exclusão de categoria é do dono dela) e gestão da conta (editar, convidar/revogar)
-  é exclusiva do dono — detalhes em [`finances/README.md`](finances/README.md);
+  é exclusiva do dono; **listar membros também é exclusivo do dono** (membro `ACTIVE`
+  recebe 403 e não vê a aba/lista de membros, embora continue podendo aceitar/recusar
+  convites recebidos) — detalhes em [`finances/README.md`](finances/README.md);
   em `study`/`tasks` as queries são sempre por usuário do token (no `tasks`, também pela
   aplicação de origem).
 - No `fitness`, o plano (treino, agenda, plano de periodização e refeição) pertence ao
@@ -187,6 +190,27 @@
 - Um job agendado no `payments` marca links `ACTIVE` com mais de `PAYMENTS_LINK_TTL_DAYS` (padrão 7 dias; `<= 0` desliga) como `EXPIRED`, notifica o `budgets` e desativa o link no Stripe em best-effort; o ciclo roda a cada `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` (padrão 5 min) e tenta de novo no próximo ciclo se o callback falhar.
 - O callback interno ao `budgets` (`POST /internal/budgets/payment-status`, `X-Internal-Token`) ignora link obsoleto (200), trata `PAID` como terminal (sem downgrade, idempotente) e não altera `BudgetStatus`, URL ou valor.
 - Segurança/LGPD: nenhum dado de cartão é armazenado ou trafegado (checkout hospedado pelo Stripe); apenas metadados/status/URL/valor e ids de eventos ficam no banco. Segredos, tokens, URLs de pagamento e valores nunca entram em log, OpenAPI ou mensagens de erro; falhas de integração respondem 502/503 genéricos. Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o `payments` sobe normalmente, mas geração de link/webhook respondem 503.
+
+## 5.2 Assinaturas e limites do plano (Finanças piloto)
+
+- O plano de cada app (`FREE`/`PAY`) é definido no `payments` (`subscriptions`) e exposto
+  em `GET /internal/entitlements?userId=` (`X-Internal-Token`). No `finances`, o cliente
+  de entitlements do `common` mantém cache local em memória por instância (TTL curto padrão
+  60 s, limite de entradas LRU), reutiliza o último valor conhecido por até 24 h em falha
+  do `payments` e, sem cache válido (ou sem token/URL configurados), trata como **FREE**
+  sem quebrar o serviço. `ADMIN` passa por todos os gates sem consultar o `payments`.
+- Gates do Finanças (todos → **HTTP 402** `PLAN_LIMIT_EXCEEDED` com corpo próprio
+  `{code, feature, limit, current, message}`; features booleanas usam `limit=0` e
+  `current=null`): no FREE, 1 conta PF + 1 conta PJ por dono (`accountsPf`/`accountsPj`,
+  contando todas as contas persistidas do dono por tipo — o domínio de conta não tem
+  status/soft delete —, sem contar contas de membros); 1 cartão `ACTIVE` por conta
+  (`cardsPerAccount`, plano do dono da conta, mesmo quando membro cria); sem convite de
+  membros nem reenvio (`memberInvites`, plano do dono); sem transferência
+  (`transfers`, plano do dono da conta de origem); sem importação de extrato
+  (`statementImport`, plano do dono da conta, preview e confirm).
+- Leitura, edição e exclusão do que já existe não são bloqueadas; aceite/recusa de
+  convites recebidos pelo convidado continua permitido no FREE. O contrato detalhado de
+  402, cache e resiliência está em [`finances/README.md`](finances/README.md).
 
 ## 6. Exclusão de dados
 

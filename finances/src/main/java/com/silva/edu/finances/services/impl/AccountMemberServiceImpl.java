@@ -12,6 +12,7 @@ import com.silva.edu.finances.infra.config.UserContext;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
 import com.silva.edu.finances.infra.integration.AccountInviteNotifier;
 import com.silva.edu.finances.infra.integration.UsersServiceClient;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.FinanceAccountMemberRepository;
 import com.silva.edu.finances.repositories.FinanceAccountRepository;
 import com.silva.edu.finances.services.AccountMemberService;
@@ -43,17 +44,19 @@ public class AccountMemberServiceImpl implements AccountMemberService {
     private final FinanceAccountMemberRepository members;
     private final UsersServiceClient users;
     private final AccountInviteNotifier notifier;
+    private final FinancesPlanGate planGate;
     private final long ttlHours;
 
     public AccountMemberServiceImpl(FinanceAccountService accounts, FinanceAccountRepository accountRepository,
                                     FinanceAccountMemberRepository members, UsersServiceClient users,
-                                    AccountInviteNotifier notifier,
+                                    AccountInviteNotifier notifier, FinancesPlanGate planGate,
                                     @Value("${finances.invite.ttl-hours:168}") long ttlHours) {
         this.accounts = accounts;
         this.accountRepository = accountRepository;
         this.members = members;
         this.users = users;
         this.notifier = notifier;
+        this.planGate = planGate;
         this.ttlHours = ttlHours <= 0 ? 168 : ttlHours;
     }
 
@@ -61,11 +64,12 @@ public class AccountMemberServiceImpl implements AccountMemberService {
     @Transactional(readOnly = true)
     public AccountMembersResponse list(String accountId) {
         FinanceAccount account = accounts.requireAccount(accountId);
-        boolean owner = account.getOwnerId().equals(UserContext.getUser());
+        // Somente o dono ve/gerencia membros; membros ACTIVE recebem 403.
+        requireOwner(account);
         Optional<UsersServiceClient.Profile> ownerProfile = users.findById(account.getOwnerId());
         List<AccountMemberResponse> cards = members
                 .findAllByAccountIdAndStatusInOrderByCreatedAtAsc(accountId, VISIBLE_STATUSES)
-                .stream().map(member -> card(member, owner)).toList();
+                .stream().map(member -> card(member, true)).toList();
         return new AccountMembersResponse(accountId, account.getName(), account.getOwnerId(),
                 ownerProfile.map(UsersServiceClient.Profile::username).orElse(null),
                 ownerProfile.map(UsersServiceClient.Profile::email).orElse(null), cards);
@@ -75,6 +79,7 @@ public class AccountMemberServiceImpl implements AccountMemberService {
     public AccountMemberResponse invite(String accountId, InviteAccountMemberRequest request) {
         FinanceAccount account = accounts.requireAccount(accountId);
         requireOwner(account);
+        planGate.requireMemberInvite(account.getOwnerId());
         String email = normalizeEmail(request.email());
         Optional<UsersServiceClient.Profile> profile = users.findByEmail(email);
 
@@ -117,6 +122,7 @@ public class AccountMemberServiceImpl implements AccountMemberService {
         FinanceAccountMember member = findMember(accountId, memberId);
         if (member.getStatus() != AccountMemberStatus.PENDING && member.getStatus() != AccountMemberStatus.EXPIRED)
             throw new IllegalArgumentException("Only pending invitations can be resent");
+        planGate.requireMemberInvite(account.getOwnerId());
         member.setStatus(AccountMemberStatus.PENDING);
         member.setToken(newToken());
         member.setExpiresAt(LocalDateTime.now(ZoneOffset.UTC).plusHours(ttlHours));

@@ -12,6 +12,7 @@ import com.silva.edu.finances.domain.enums.RecurrenceStatus;
 import com.silva.edu.finances.domain.enums.TransactionEntryType;
 import com.silva.edu.finances.domain.enums.TransactionStatus;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.CreditCardRepository;
 import com.silva.edu.finances.repositories.RecurrenceRepository;
 import com.silva.edu.finances.repositories.TransactionRepository;
@@ -60,6 +61,9 @@ class CreditCardServiceImplTest {
     @Mock
     private CreditCardInvoiceService invoices;
 
+    @Mock
+    private FinancesPlanGate planGate;
+
     private CreditCardServiceImpl service;
 
     private final UUID cardId = UUID.randomUUID();
@@ -69,7 +73,7 @@ class CreditCardServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new CreditCardServiceImpl(cards, transactions, recurrences, accounts, invoices);
+        service = new CreditCardServiceImpl(cards, transactions, recurrences, accounts, invoices, planGate);
         card = newCard(cardId, accountId, "Cartão");
     }
 
@@ -164,6 +168,40 @@ class CreditCardServiceImplTest {
         assertThatThrownBy(() -> service.get(cardId))
                 .isInstanceOf(CustomExceptions.ForbiddenException.class)
                 .hasMessage("No access");
+    }
+
+    @Test
+    void createChecksOwnerPlanUsingOnlyActiveCardsAndBlocksBeforeSave() {
+        CardStatus wantedStatus = CardStatus.ACTIVE;
+        CreditCard active = newCard(UUID.randomUUID(), accountId, "Ativo");
+        when(accounts.ownerOf(accountId)).thenReturn(owner);
+        when(cards.findAllByAccountIdAndStatus(accountId, wantedStatus)).thenReturn(List.of(active));
+        doThrow(new CustomExceptions.PlanLimitExceededException(
+                FinancesPlanGate.LIMIT_CARDS_PER_ACCOUNT, 1, 1L, "blocked"))
+                .when(planGate).requireCardCreation(owner, 1L);
+
+        assertThatThrownBy(() -> service.create(new AddCreditCardRequest(accountId, "Novo",
+                BigDecimal.TEN, 10, 20, BigDecimal.TEN)))
+                .isInstanceOf(CustomExceptions.PlanLimitExceededException.class)
+                .hasMessage("blocked");
+
+        verify(cards).findAllByAccountIdAndStatus(accountId, wantedStatus);
+        verify(planGate).requireCardCreation(owner, 1L);
+        verify(cards, never()).save(any());
+        verify(transactions, never()).save(any());
+    }
+
+    @Test
+    void createWithNoActiveCardsUsesZeroCurrentForOwnerPlan() {
+        when(accounts.ownerOf(accountId)).thenReturn(owner);
+        when(cards.findAllByAccountIdAndStatus(accountId, CardStatus.ACTIVE)).thenReturn(List.of());
+        when(cards.save(any(CreditCard.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoices.openTotal(any(CreditCard.class), eq(owner), any(LocalDate.class))).thenReturn(BigDecimal.ZERO);
+
+        service.create(new AddCreditCardRequest(accountId, "Cartão", BigDecimal.TEN, 10, 20, null));
+
+        verify(planGate).requireCardCreation(owner, 0L);
+        verify(cards).save(any(CreditCard.class));
     }
 
     @Test

@@ -8,6 +8,7 @@ import com.silva.edu.finances.domain.entities.Transaction;
 import com.silva.edu.finances.domain.enums.TransactionEntryType;
 import com.silva.edu.finances.domain.enums.TransactionStatus;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.TransactionRepository;
 import com.silva.edu.finances.services.FinanceAccountService;
 import com.silva.edu.finances.services.TransferService;
@@ -31,10 +32,13 @@ public class TransferServiceImpl implements TransferService {
 
     private final TransactionRepository transactions;
     private final FinanceAccountService accounts;
+    private final FinancesPlanGate planGate;
 
-    public TransferServiceImpl(TransactionRepository transactions, FinanceAccountService accounts) {
+    public TransferServiceImpl(TransactionRepository transactions, FinanceAccountService accounts,
+                               FinancesPlanGate planGate) {
         this.transactions = transactions;
         this.accounts = accounts;
+        this.planGate = planGate;
     }
 
     @Override
@@ -50,6 +54,8 @@ public class TransferServiceImpl implements TransferService {
             throw new IllegalArgumentException("Transfer accounts must be different");
         if (!CURRENCY.equals(from.getCurrency()) || !CURRENCY.equals(to.getCurrency()))
             throw new IllegalArgumentException("Transfers are only supported between BRL accounts");
+        // O plano considerado e o do dono da conta de origem (nao o do destino).
+        planGate.requireTransfer(from.getOwnerId());
 
         Date date = CreditCardInvoiceCalculator.toDate(request.date());
         String customTitle = request.title() == null || request.title().isBlank() ? null : request.title().trim();

@@ -13,6 +13,7 @@ import com.silva.edu.finances.domain.entities.TransactionImportAudit;
 import com.silva.edu.finances.domain.enums.TransactionEntryType;
 import com.silva.edu.finances.domain.enums.TransactionStatus;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.TransactionRepository;
 import com.silva.edu.finances.repositories.TransactionImportAuditRepository;
 import com.silva.edu.finances.services.CategoryService;
@@ -33,17 +34,20 @@ public class StatementImportServiceImpl implements StatementImportService {
     private final CategoryService categories;
     private final FinanceAccountService accountService;
     private final TransactionImportAuditRepository auditRepository;
+    private final FinancesPlanGate planGate;
 
-    public StatementImportServiceImpl(TransactionRepository transactions, CategoryService categories, FinanceAccountService accountService, TransactionImportAuditRepository auditRepository) {
+    public StatementImportServiceImpl(TransactionRepository transactions, CategoryService categories, FinanceAccountService accountService, TransactionImportAuditRepository auditRepository, FinancesPlanGate planGate) {
         this.transactions = transactions;
         this.categories = categories;
         this.accountService = accountService;
         this.auditRepository = auditRepository;
+        this.planGate = planGate;
     }
 
     @Override @Transactional(readOnly = true)
     public StatementImportPreviewResponse preview(StatementImportRequest request) {
         UUID userId = accountService.ownerOf(request.accountId());
+        planGate.requireStatementImport(userId);
         Set<String> batch = new HashSet<>();
         List<StatementImportPreviewResponse.Line> lines = new ArrayList<>();
         int duplicates = 0;
@@ -61,6 +65,7 @@ public class StatementImportServiceImpl implements StatementImportService {
     @Override
     public StatementImportResultResponse confirm(StatementImportRequest request) {
         UUID userId = accountService.ownerOf(request.accountId());
+        planGate.requireStatementImport(userId);
         Set<String> seen = new HashSet<>();
         int imported = 0;
         int duplicates = 0;

@@ -13,6 +13,7 @@ import com.silva.edu.finances.domain.enums.RecurrenceStatus;
 import com.silva.edu.finances.domain.enums.TransactionEntryType;
 import com.silva.edu.finances.domain.enums.TransactionStatus;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.CreditCardRepository;
 import com.silva.edu.finances.repositories.RecurrenceRepository;
 import com.silva.edu.finances.repositories.TransactionRepository;
@@ -40,15 +41,17 @@ public class CreditCardServiceImpl implements CreditCardService {
     private final RecurrenceRepository recurrences;
     private final FinanceAccountService accounts;
     private final CreditCardInvoiceService invoices;
+    private final FinancesPlanGate planGate;
 
     public CreditCardServiceImpl(CreditCardRepository cards, TransactionRepository transactions,
                                  RecurrenceRepository recurrences, FinanceAccountService accounts,
-                                 CreditCardInvoiceService invoices) {
+                                 CreditCardInvoiceService invoices, FinancesPlanGate planGate) {
         this.cards = cards;
         this.transactions = transactions;
         this.recurrences = recurrences;
         this.accounts = accounts;
         this.invoices = invoices;
+        this.planGate = planGate;
     }
 
     @Override
@@ -78,8 +81,12 @@ public class CreditCardServiceImpl implements CreditCardService {
         String accountId = request.accountId().trim();
         accounts.requireAccess(accountId);
         validate(request.name(), request.cardLimit(), request.closingDay(), request.dueDay());
+        UUID owner = accounts.ownerOf(accountId);
+        long activeCards = cards.findAllByAccountIdAndStatus(accountId, CardStatus.ACTIVE).size();
+        // Plano e limite sao sempre do dono da conta, mesmo quando um membro ACTIVE cria o cartao.
+        planGate.requireCardCreation(owner, activeCards);
         CreditCard card = new CreditCard();
-        card.setUserId(accounts.ownerOf(accountId));
+        card.setUserId(owner);
         card.setAccountId(accountId);
         card.setName(request.name().trim());
         card.setCardLimit(request.cardLimit());

@@ -1,5 +1,6 @@
 package com.silva.edu.finances.controllers;
 
+import com.silva.edu.finances.infra.exceptions.CustomExceptions;
 import com.silva.edu.finances.domain.dtos.request.AccountInviteActionRequest;
 import com.silva.edu.finances.domain.dtos.request.InviteAccountMemberRequest;
 import com.silva.edu.finances.domain.dtos.response.AccountMemberResponse;
@@ -209,5 +210,43 @@ class AccountMemberControllerTest {
 
         verify(service).acceptById(inviteId);
         verify(service).declineById(inviteId);
+    }
+
+    @Test
+    void returns402PlanLimitExceededWhenInvitingMemberOnFreePlan() {
+        when(service.invite(eq("ACC-1"), any(InviteAccountMemberRequest.class)))
+                .thenThrow(new CustomExceptions.PlanLimitExceededException(
+                        "memberInvites", 0, null, "Convites disponíveis apenas no plano pago."));
+
+        client.post().uri("/accounts/ACC-1/members")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"email":"membro@example.com"}
+                        """)
+                .exchange()
+                .expectStatus().isEqualTo(org.springframework.http.HttpStatus.PAYMENT_REQUIRED)
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("PLAN_LIMIT_EXCEEDED")
+                .jsonPath("$.feature").isEqualTo("memberInvites")
+                .jsonPath("$.limit").isEqualTo(0)
+                .jsonPath("$.current").isEmpty()
+                .jsonPath("$.message").isEqualTo("Convites disponíveis apenas no plano pago.");
+    }
+
+    @Test
+    void returns402PlanLimitExceededWhenResendingInviteOnFreePlan() {
+        UUID memberId = UUID.randomUUID();
+        when(service.resend("ACC-1", memberId))
+                .thenThrow(new CustomExceptions.PlanLimitExceededException(
+                        "memberInvites", 0, null, "Convites disponíveis apenas no plano pago."));
+
+        client.post().uri("/accounts/ACC-1/members/" + memberId + "/resend")
+                .exchange()
+                .expectStatus().isEqualTo(org.springframework.http.HttpStatus.PAYMENT_REQUIRED)
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("PLAN_LIMIT_EXCEEDED")
+                .jsonPath("$.feature").isEqualTo("memberInvites")
+                .jsonPath("$.limit").isEqualTo(0)
+                .jsonPath("$.current").isEmpty();
     }
 }
