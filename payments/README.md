@@ -1,15 +1,22 @@
 # Payments
 
-Serviço de pagamentos por **link do Stripe** para os orçamentos. O **budgets orquestra** o fluxo: o frontend fala apenas com o `budgets`, que chama o endpoint interno do `payments` para gerar o link; o Stripe entrega os eventos no webhook público do `payments`, que atualiza o link e notifica o `budgets` por callback interno.
+Serviço de pagamentos do EHS: **links de pagamento avulsos do Stripe** para os orçamentos (fluxo orquestrado pelo `budgets`) e **fundação de assinaturas** (catálogo de planos, Checkout/Portal do Stripe, webhooks de assinatura/fatura, entitlements internos e administração de assinaturas).
 
 ## Estado atual
 
-- Porta `8282`; banco `payments` (PostgreSQL, Flyway `V1__init.sql` + `V2__payment_links.sql`, `ddl-auto=validate`); registrado no Eureka.
-- Não armazena dados de cartão nem payload completo do Stripe: apenas metadados do link (`budget_id`, `user_id`, `approval_token`, nome/e-mail do cliente, id/URL do link Stripe, valor em centavos, moeda, status, `paid_at`) e ids dos eventos processados para idempotência (`payment_webhook_events`).
+- Porta `8282`; banco `payments` (PostgreSQL, Flyway `V1__init.sql` + `V2__payment_links.sql` + `V3__subscriptions.sql`, `ddl-auto=validate`); registrado no Eureka.
+- Tabelas:
+  - `payment_links` e `payment_webhook_events` (links avulsos dos orçamentos e idempotência de webhooks — compartilhada entre links e assinaturas).
+  - `plans` (catálogo `FINANCES`/`BUDGETS`/`ALL`, preços em centavos por ciclo, `trial_days`, `entitled_apps`; seed no boot via `PlanCatalogSeeder`, também no perfil `test`).
+  - `stripe_customers` (mapa 1:1 `user_id` ↔ `stripe_customer_id`).
+  - `subscriptions` (usuário, plano, ciclo, status, ids opacos do Stripe, datas de período/carência/trial, `cancel_at_period_end`, id/expiração da sessão de checkout).
+- **Nenhum dado de cartão** é recebido, armazenado ou trafegado (checkout e portal são hospedados pelo Stripe); não há payload completo do Stripe no banco, apenas metadados/ids/status/datas e ids de eventos processados.
 - `GET /` → texto `"Payment service on"` (via gateway: `GET /payments/`); `GET /actuator/health` expõe `health,info,metrics,loggers,logfile`.
-- Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o serviço sobe e health/ping funcionam; geração de link e webhook respondem **503**.
+- Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o serviço sobe e health/ping funcionam; geração de link, webhook, checkout, portal e ações administrativas no Stripe respondem **503**. `GET /plans`, `GET /subscriptions/me`, `GET /internal/entitlements` e `GET /admin/subscriptions` continuam funcionando.
 
 ## Arquitetura do fluxo
+
+### Links de pagamento (orçamentos)
 
 ```
 frontend -> budgets POST /budgets/{id}/payment-link
@@ -19,9 +26,25 @@ Stripe -> payments POST /payments/webhooks/stripe (público no gateway, só este
 payments -> budgets POST /internal/budgets/payment-status (X-Internal-Token)
 ```
 
+### Assinaturas
+
+```
+frontend -> gateway -> payments POST /payments/subscriptions/checkout (X-User-ID/X-User-Roles do JWT)
+payments -> Stripe Customer (mapa stripe_customers) + Checkout Session mode=subscription
+Stripe -> payments POST /payments/webhooks/stripe (assíncrono, público)
+payments -> Stripe API (re-busca estado canônico da assinatura a cada evento)
+apps -> payments GET /internal/entitlements?userId= (X-Internal-Token)
+frontend -> gateway -> payments GET /payments/subscriptions/me | POST /payments/subscriptions/portal
+ADMIN -> gateway -> payments /payments/admin/subscriptions...
+```
+
 ## Endpoints
 
-Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exigem `X-Internal-Token` igual a `INTERNAL_TOKEN` (comparação em tempo constante; token ausente/errado/blank → **403**).
+Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exigem `X-Internal-Token` igual a `INTERNAL_TOKEN` (comparação em tempo constante; token ausente/errado/blank → **403** `{"message":"Acesso interno não autorizado"}`).
+
+Rotas de usuário (`/plans*`, `/subscriptions*`) exigem `X-User-ID` com UUID válido; rotas ADMIN (`/admin*`) exigem `X-User-ID` e `X-User-Roles` contendo `ADMIN` (separado por vírgula, case-insensitive). Sem `X-User-ID`/UUID inválido → **401** `{"message":"Não autenticado"}`; sem `ADMIN` em `/admin` → **403** `{"message":"Acesso restrito a administradores"}`. No gateway, o JWT é validado e o gateway injeta `X-User-ID`/`X-User-Roles` (headers forjados pelo cliente são removidos); o `payments` revalida os headers como segunda camada e **nunca aceita `userId` do corpo/query em rotas de usuário**. Em `/admin/subscriptions`, `userId` é apenas filtro de consulta e a autorização continua sendo pelo `X-User-Roles`.
+
+### Links de pagamento e webhook
 
 - `POST /internal/payment-links` — cria/reaproveita link de pagamento para um orçamento.
   Corpo: `{ "budgetId": uuid, "userId": uuid, "approvalToken": uuid?, "clientName": string?, "clientEmail": string?, "amountCents": >0, "currency": "BRL", "description": string?, "returnUrl": url? }`.
@@ -31,22 +54,180 @@ Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exi
   - Falha de configuração do Stripe → **503**; erro/indisponibilidade do Stripe → **502** (mensagem genérica, sem detalhes internos).
 - `GET /internal/payment-links?budgetId=&userId=` — devolve o link mais recente do orçamento/usuário (com status atual) ou **404** se não houver.
 - `POST /webhooks/stripe` — webhook público (externo via gateway: `POST /payments/webhooks/stripe`). Recebe o corpo cru e o header `Stripe-Signature`.
-  - Assinatura inválida/ausente → **400**; segredo não configurado → **503**; evento processado → **200** (`{"received":true}`).
-  - `checkout.session.completed` só marca o link como `PAID` quando `payment_status=paid`; `checkout.session.async_payment_succeeded` também marca `PAID`. `checkout.session.expired` marca o link `ACTIVE` como `EXPIRED` e `checkout.session.async_payment_failed` marca como `CANCELED`. Confere valor (`amount_total`) e moeda quando presentes no evento de `PAID`; divergência não marca `PAID`.
+  - Assinatura inválida/ausente → **400**; segredo não configurado → **503**; evento processado ou ignorado com sucesso → **200** (`{"received":true}`).
+  - **Eventos de link de pagamento**: `checkout.session.completed` só marca o link como `PAID` quando `payment_status=paid` (e sem assinatura no evento); `checkout.session.async_payment_succeeded` também marca `PAID`. `checkout.session.expired` (com `payment_link` no objeto) marca o link `ACTIVE` como `EXPIRED` e `checkout.session.async_payment_failed` marca como `CANCELED`. Confere valor (`amount_total`) e moeda quando presentes no evento de `PAID`; divergência não marca `PAID`.
+  - **Eventos de assinatura/fatura**: `checkout.session.completed` com `subscription`, `checkout.session.expired` de sessão de assinatura (sem `payment_link`), `customer.subscription.created/updated/deleted`, `invoice.paid`, `invoice.payment_failed` são encaminhados ao fluxo de assinaturas: o `payments` re-busca o estado canônico da assinatura no Stripe (`retrieveSubscription`), aplica o status local, vincula a assinatura à linha `PENDING` do checkout (por `stripe_checkout_session_id`, ou reaproveita `PENDING` do mesmo usuário/plano/ciclo ainda sem vínculo) ou cria a linha a partir de metadata (`userId`, `planCode`, `cycle`) / mapa `stripe_customers` / price id configurado. `checkout.session.expired` de checkout de assinatura marca a linha `PENDING` correspondente como `CANCELED` (sem re-buscar o Stripe).
   - Link desconhecido ou tipo de evento não tratado é registrado como processado e responde **200**; eventos `EXPIRED`/`CANCELED` para links que não estão mais `ACTIVE` são ignorados (o status não é rebaixado).
   - Evento reproduzido (`event_id` já em `payment_webhook_events`) → **200 sem efeito**.
-  - Ao marcar `PAID`, `EXPIRED` ou `CANCELED`, chama o `budgets` (`POST /internal/budgets/payment-status`) com `{budgetId, paymentLinkId, paymentStatus, paidAt}` (`paidAt` só em `PAID`). Se o callback falhar, o evento **não** é gravado como processado e a resposta é **500** para o Stripe reenviar; o retry reenvia o callback e só então grava o evento. Em `EXPIRED`/`CANCELED` o link do Stripe também é desativado em best-effort.
-  - Timeouts curtos (~5 s) nas chamadas ao Stripe/budgets.
+  - Ao marcar `PAID`, `EXPIRED` ou `CANCELED` em link de pagamento, chama o `budgets` (`POST /internal/budgets/payment-status`) com `{budgetId, paymentLinkId, paymentStatus, paidAt}` (`paidAt` só em `PAID`). Se o callback falhar, o evento **não** é gravado como processado e a resposta é **500** para o Stripe reenviar; o retry reenvia o callback e só então grava o evento. Em `EXPIRED`/`CANCELED` o link do Stripe também é desativado em best-effort.
+  - Em eventos de assinatura, o `event_id` só é gravado depois de o processamento local concluir; falha ao re-buscar/aplicar no Stripe devolve **502/503** e o Stripe reenvia. O estado local é sempre derivado do estado canônico re-buscado no Stripe, nunca do payload do evento.
+  - Timeouts curtos (~5 s) nas chamadas ao Stripe/budgets/users.
 - Job agendado de expiração (`@Scheduled`): procura links `ACTIVE` criados há mais que `PAYMENTS_LINK_TTL_DAYS` (padrão 7 dias; `<= 0` desliga) a cada `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` (padrão 300000 = 5 min), notifica o `budgets` com `EXPIRED`, marca o link como `EXPIRED` e desativa o link no Stripe em best-effort. Se o callback falhar, o link permanece `ACTIVE` para nova tentativa no próximo ciclo; um link que falhar não impede os demais.
+
+### Assinaturas — catálogo, checkout, portal e "me"
+
+- `GET /plans` (usuário autenticado) — lista o catálogo ativo ordenado (`FINANCES`, `BUDGETS`, `ALL`). Resposta `200`:
+  ```json
+  [
+    {
+      "code": "FINANCES",
+      "name": "Finanças",
+      "description": "Finanças pago: contas e cartões ilimitados, convites, transferências e importação de extrato.",
+      "trialDays": 3,
+      "entitledApps": ["FINANCES"],
+      "prices": {
+        "MONTHLY": { "priceCents": 2000, "currency": "BRL" },
+        "QUARTERLY": { "priceCents": 5700, "currency": "BRL" },
+        "YEARLY": { "priceCents": 21600, "currency": "BRL" }
+      }
+    }
+  ]
+  ```
+  Catálogo seed: `FINANCES` R$ 20,00 / R$ 57,00 / R$ 216,00 (concede `FINANCES`); `BUDGETS` R$ 30,00 / R$ 85,50 / R$ 324,00 (concede `FINANCES`,`BUDGETS`); `ALL` R$ 60,00 / R$ 171,00 / R$ 648,00 (concede `FINANCES`,`BUDGETS`,`FITNESS`; `STUDY` fica fora). `trialDays` vem do catálogo (padrão global 3 via `PAYMENTS_TRIAL_DAYS`). Erros: **401** sem identidade.
+- `POST /subscriptions/checkout` (usuário autenticado) — cria uma Checkout Session `mode=subscription` para o usuário do header.
+  Corpo (`application/json`): `{ "planCode": "FINANCES|BUDGETS|ALL", "cycle": "MONTHLY|QUARTERLY|YEARLY" }`. `planCode`/`cycle` são trim + case-insensitive.
+  Resposta `200`: `{ "sessionId": "cs_...", "url": "https://checkout.stripe.com/..." }` (a URL é devolvida uma única vez ao frontend e nunca vai para log/erro/OpenAPI).
+  Regras/erros:
+  - Corpo ausente/inválido, `planCode` ou `cycle` desconhecido → **400** (`Requisição inválida` / `planCode inválido` / `cycle inválido`); plano inexistente/inativo → **400** `Plano indisponível`.
+  - Price ID do plano/ciclo não configurado (`STRIPE_PRICE_*` vazio) ou Stripe sem chave → **503**.
+  - Usuário com assinatura efetivamente elegível (`TRIALING`/`ACTIVE`/`GRACE`) → **409** `Usuário já possui assinatura ativa`.
+  - Usuário com checkout `PENDING` ainda não expirado → **409** `Usuário já possui checkout pendente`; `PENDING` expirado é marcado `CANCELED` e substituído.
+  - Reutiliza o Stripe Customer do mapa `stripe_customers`; se não existir, cria no Stripe (e-mail/username buscados em `users` em best-effort) e grava o mapa. Falha/invalidez do Stripe → **502**.
+  - Persiste linha `PENDING` com `stripe_checkout_session_id` e `checkout_expires_at` (expiração da sessão; fallback agora + 24 h).
+- `POST /subscriptions/portal` (usuário autenticado) — abre o Billing Portal do Stripe para gerenciar cartão/cancelamento/notas. Sem corpo.
+  Resposta `200`: `{ "url": "https://billing.stripe.com/..." }`.
+  Erros: **404** `Nenhum cliente de pagamento encontrado para o usuário` (sem mapa `stripe_customers`), **503** Stripe/portal não configurado, **502** falha ou resposta inválida do Stripe.
+- `GET /subscriptions/me` (usuário autenticado) — resumo da assinatura mais recente + entitlements efetivos. Resposta `200`:
+  ```json
+  {
+    "userId": "uuid",
+    "admin": false,
+    "subscription": {
+      "planCode": "BUDGETS",
+      "planName": "Orçamentos",
+      "cycle": "MONTHLY",
+      "status": "ACTIVE",
+      "currentPeriodStart": "2026-01-01T00:00:00Z",
+      "currentPeriodEnd": "2026-02-01T00:00:00Z",
+      "graceUntil": null,
+      "cancelAtPeriodEnd": false,
+      "trialEnd": "2026-01-04T00:00:00Z"
+    },
+    "apps": { "FINANCES": { "...": "..." }, "BUDGETS": { "...": "..." }, "FITNESS": { "...": "..." } }
+  }
+  ```
+  `subscription` é `null` se o usuário nunca teve assinatura; caso contrário é a linha mais recente (por `created_date`), com `status` **efetivo** (ver regras). `admin=true` quando `X-User-Roles` contém `ADMIN`. Não expõe ids do Stripe (customer/subscription), URLs nem segredos. Erros: **401** sem identidade.
+
+### Entitlements interno
+
+- `GET /internal/entitlements?userId=<uuid>` — rota interna (gateway responde 404; exige `X-Internal-Token`; token ausente/errado → **403**). `userId` ausente ou inválido → **400** `{"message":"Requisição inválida"}`.
+  Resposta `200` (sem envelope): `{ "userId": "uuid", "apps": { ... } }`. Para detectar `ADMIN`, consulta `users` (`GET /internal/profiles?ids=`) em best-effort; se o `users` falhar, trata como usuário comum e decide apenas pelas assinaturas locais.
+
+#### Formato exato do JSON de entitlements por app
+
+Chaves de `apps` sempre presentes (nesta ordem): `FINANCES`, `BUDGETS`, `FITNESS`. `STUDY` **não** é exposto nesta fase. Em cada app: `plan` é `"FREE"` ou `"PAY"`; `features` é mapa `string -> boolean`; `limits` é mapa `string -> inteiro`, onde `null` significa **ilimitado**.
+
+FREE (sem assinatura elegível e não-ADMIN):
+```json
+{
+  "FINANCES": {
+    "plan": "FREE",
+    "features": {
+      "memberInvites": false,
+      "transfers": false,
+      "statementImport": false,
+      "unlimitedAccounts": false,
+      "unlimitedCards": false
+    },
+    "limits": { "accountsPf": 1, "accountsPj": 1, "cardsPerAccount": 1 }
+  },
+  "BUDGETS": {
+    "plan": "FREE",
+    "features": { "financesIntegration": false, "customPdf": false },
+    "limits": {}
+  },
+  "FITNESS": {
+    "plan": "FREE",
+    "features": { "unlimitedStudents": false, "unlimitedLibrary": false },
+    "limits": { "activeStudents": 10, "workoutTemplates": 5, "mealTemplates": 5 }
+  }
+}
+```
+
+PAY (app coberto por assinatura elegível ou ADMIN):
+```json
+{
+  "FINANCES": {
+    "plan": "PAY",
+    "features": {
+      "memberInvites": true,
+      "transfers": true,
+      "statementImport": true,
+      "unlimitedAccounts": true,
+      "unlimitedCards": true
+    },
+    "limits": { "accountsPf": null, "accountsPj": null, "cardsPerAccount": null }
+  },
+  "BUDGETS": {
+    "plan": "PAY",
+    "features": { "financesIntegration": true, "customPdf": true },
+    "limits": {}
+  },
+  "FITNESS": {
+    "plan": "PAY",
+    "features": { "unlimitedStudents": true, "unlimitedLibrary": true },
+    "limits": { "activeStudents": null, "workoutTemplates": null, "mealTemplates": null }
+  }
+}
+```
+
+Quais apps ficam `PAY`: `FINANCES` → `FINANCES`; `BUDGETS` → `FINANCES` e `BUDGETS`; `ALL` → `FINANCES`, `BUDGETS` e `FITNESS`. Se houver mais de uma assinatura elegível, vale a união dos apps (não há soma de limites). Usuário com `ADMIN` (em `X-User-Roles` ou, na rota interna, no perfil de `users`) recebe os 3 apps em `PAY`, sem precisar de assinatura. Assinaturas `PENDING`/`CANCELED` (ou `GRACE` expirada, ou `TRIALING`/`ACTIVE` com `cancel_at_period_end` e período já encerrado) não concedem nada. Os limites/features de produto (bloqueios reais no finances/budgets/fitness) são fase 2.
+
+### Assinaturas — ADMIN
+
+Todas exigem `X-User-ID` + `X-User-Roles` com `ADMIN` (**401** sem identidade, **403** sem ADMIN).
+
+- `GET /admin/subscriptions?page=&size=&status=&planCode=&cycle=&userId=` — lista paginada, ordenada por `created_date` desc.
+  - `page` padrão `0` (`< 0` → **400**); `size` padrão `20` (limitado a `1..100`; valores fora do intervalo são ajustados); `status` (`PENDING|TRIALING|ACTIVE|GRACE|CANCELED`), `planCode` (`FINANCES|BUDGETS|ALL`) e `cycle` (`MONTHLY|QUARTERLY|YEARLY`) inválidos → **400** (`status inválido` / `planCode inválido` / `cycle inválido`); parâmetro de tipo inválido (`page=abc`, `userId=not-uuid`) → **400** `Requisição inválida`.
+  - O filtro `status` usa o **status efetivo** (calculado no momento: `GRACE` expirada e `cancelAtPeriodEnd` com período vencido aparecem como `CANCELED`). `userId` é opcional e apenas filtra.
+  - `total` é o total após filtro de status efetivo; `username`/`email` vêm de `users` em best-effort (`null` se indisponível).
+  - Resposta `200`: `{ "total": 1, "page": 0, "size": 20, "items": [ AdminSubscriptionResponse ] }`, onde `AdminSubscriptionResponse` = `{ "id", "userId", "username", "email", "planCode", "planName", "cycle", "status", "stripeStatus", "stripeCustomerId", "stripeSubscriptionId", "currentPeriodStart", "currentPeriodEnd", "graceUntil", "cancelAtPeriodEnd", "trialEnd", "createdAt", "updatedAt" }`. `status` é o status efetivo; `stripeStatus` é o status bruto normalizado do Stripe (ex.: `active`, `past_due`).
+- `POST /admin/subscriptions/{id}/cancel` — corpo obrigatório `{ "atPeriodEnd": true|false }` (ausente/`null`/JSON inválido → **400** `atPeriodEnd é obrigatório` / `Requisição inválida`).
+  - `atPeriodEnd=true`: agenda cancelamento para o fim do período (`cancel_at_period_end=true` no Stripe quando vinculada; em `PENDING` sem vínculo marca localmente `CANCELED` e expira a sessão de checkout em best-effort). A assinatura continua elegível até `currentPeriodEnd`; depois o status efetivo vira `CANCELED`.
+  - `atPeriodEnd=false`: cancela imediatamente no Stripe e localmente (`CANCELED`, `cancelAtPeriodEnd=false`, `graceUntil=null`); em `PENDING` sem vínculo apenas marca localmente.
+  - Erros: **404** `Assinatura não encontrada`; **409** `Assinatura já está cancelada`; **409** `Assinatura sem vínculo com o Stripe` (linha não-`PENDING` sem `stripe_subscription_id`); **503/502** falha de configuração/Stripe. Resposta `200`: `AdminSubscriptionResponse`.
+- `POST /admin/subscriptions/{id}/refund` — reembolsa a última cobrança paga da assinatura no Stripe (localiza a fatura paga mais recente e estorna a charge). Sem corpo. Resposta `200`: `{ "refundId", "chargeId", "paymentIntentId", "amountCents", "currency", "status" }`.
+  - Erros: **404** `Assinatura não encontrada`; **409** `Assinatura sem vínculo com o Stripe`; **409** `Nenhuma cobrança paga encontrada para reembolso`; **503/502** Stripe. Não altera o status local diretamente (o eventual evento do Stripe ou um `resync` sincroniza).
+- `POST /admin/subscriptions/{id}/resync` — re-busca o estado canônico da assinatura no Stripe e reaplica status/datas/carência localmente (não cria vínculo). Sem corpo. Resposta `200`: `AdminSubscriptionResponse`.
+  - Erros: **404** `Assinatura não encontrada`; **409** `Assinatura sem vínculo com o Stripe`; **502** resposta inválida/falha do Stripe; **503** Stripe não configurado.
+
+### Ciclo de vida e status efetivo
+
+- Status armazenados: `PENDING`, `TRIALING`, `ACTIVE`, `GRACE`, `CANCELED`.
+- Mapeamento do status Stripe (estado canônico re-buscado): `trialing` → `TRIALING` (limpa carência); `active` → `ACTIVE` (limpa carência); `incomplete` → `PENDING`; `canceled`/`unpaid`/`incomplete_expired`/`paused`/desconhecido → `CANCELED` (limpa carência nos terminais conhecidos).
+- `past_due` → `GRACE`: na primeira entrada (`graceUntil` nulo) grava `graceUntil = agora + PAYMENTS_GRACE_DAYS` (padrão 1 dia) se `graceDays > 0`; eventos `past_due` repetidos **não estendem** a carência; se `graceUntil` já venceu → `CANCELED`; `graceDays <= 0` → `CANCELED` direto. `invoice.paid`/`customer.subscription.updated` com `active`/`trialing` re-buscam o estado e limpam a carência.
+- `cancelAtPeriodEnd=true` em `TRIALING`/`ACTIVE`: o status efetivo vira `CANCELED` quando `currentPeriodEnd` já passou (a concessão de entitlements para imediatamente).
+- `GRACE`: efetivo `GRACE` apenas enquanto `graceUntil` está no futuro; caso contrário `CANCELED`. No banco o status pode permanecer `GRACE` com `graceUntil` vencido até o próximo evento/resync, mas rotas, listagens e entitlements usam sempre o status efetivo.
+- Elegibilidade para entitlements: `TRIALING`, `ACTIVE`, `GRACE` (efetivos).
 
 ## Configuração
 
 | Variável | Propriedade | Descrição |
 | --- | --- | --- |
-| `STRIPE_SECRET_KEY` | `stripe.secret-key` | Chave secreta do Stripe. Vazia = geração de link indisponível (503). |
+| `STRIPE_SECRET_KEY` | `stripe.secret-key` | Chave secreta do Stripe. Vazia = link/checkout/portal/refund/cancel/resync/webhook indisponíveis (503). |
 | `STRIPE_WEBHOOK_SECRET` | `stripe.webhook-secret` | Segredo do endpoint de webhook (assinatura `Stripe-Signature`). Vazio = webhook 503. |
 | `STRIPE_API_BASE` | `stripe.api-base` | Opcional; sobrescreve a base da API Stripe (testes/mock). Vazio = padrão do SDK. |
-| `INTERNAL_TOKEN` | `payments.internal-token` | Segredo compartilhado das rotas internas e do callback ao `budgets`. |
+| `STRIPE_PRICE_FINANCES_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.finances.monthly/quarterly/yearly` | Price IDs do Stripe do plano `FINANCES` por ciclo. Vazio = checkout desse par responde 503. |
+| `STRIPE_PRICE_BUDGETS_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.budgets.monthly/quarterly/yearly` | Price IDs do plano `BUDGETS` por ciclo. |
+| `STRIPE_PRICE_ALL_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.all.monthly/quarterly/yearly` | Price IDs do plano `ALL` por ciclo. |
+| `PAYMENTS_GRACE_DAYS` | `payments.grace-days` | Dias de carência após `past_due` (padrão `1`; `<= 0` desliga e vai direto para `CANCELED`). |
+| `PAYMENTS_TRIAL_DAYS` | `payments.trial-days` | Dias de trial aplicados aos planos pelo seeder (padrão `3`; `<= 0` sem trial). |
+| `SERVER_URL` | `payments.site-base-url` | URL pública base para montar as URLs de retorno padrão (padrão `http://localhost`; barra final removida). |
+| `PAYMENTS_CHECKOUT_SUCCESS_URL` | `payments.checkout-success-url` | URL de sucesso do Checkout (opcional). Vazia = `SERVER_URL` + `/app/finances/\|/app/budgets/\|/app/` + `?checkout=success` conforme o plano. |
+| `PAYMENTS_CHECKOUT_CANCEL_URL` | `payments.checkout-cancel-url` | URL de cancelamento do Checkout (opcional). Vazia = mesma lógica com `?checkout=cancel`. |
+| `PAYMENTS_PORTAL_RETURN_URL` | `payments.portal-return-url` | URL de retorno do Billing Portal (opcional). Vazia = `SERVER_URL/app/`. |
+| `USERS_SERVICE_URL` | `payments.users-service-url` | Base do `users` para `GET /internal/profiles` (padrão `http://localhost:8181`; no compose `http://users:8181`). |
+| `INTERNAL_TOKEN` | `payments.internal-token` | Segredo compartilhado das rotas internas, do callback ao `budgets` e da consulta ao `users`. |
 | `BUDGETS_SERVICE_URL` | `payments.budgets-service-url` | Base do `budgets` (padrão `http://localhost:8383`). |
 | `PAYMENTS_LINK_TTL_DAYS` | `payments.link-ttl-days` | Validade em dias dos links `ACTIVE` antes do job marcá-los como `EXPIRED` (padrão 7; `<= 0` desliga). |
 | `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` | `payments.expiration-check-interval-ms` | Intervalo do job de expiração em milissegundos (padrão `300000` = 5 min). |
@@ -54,17 +235,22 @@ Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exi
 
 ## Segurança
 
-- Nenhum dado de cartão é recebido, armazenado ou trafegado; o checkout é hospedado pelo Stripe. Apenas status/URL/valor/metadados ficam no banco.
-- Segredos, tokens, URLs de pagamento e valores não são registrados em log nem expostos em OpenAPI/erros.
-- O webhook é o único caminho público do serviço no gateway (quando roteado para `payments`); o gateway remove headers de identidade forjados e continua bloqueando `/internal/**`.
-- O webhook rejeita payload sem assinatura válida e é idempotente por `event_id`.
-- LGPD: a função `lgpd_purge_user` do banco `payments` apaga `payment_links` do titular por `user_id` (metadados do cliente incluídos) e é instalada no boot; `payment_webhook_events` não tem dados pessoais.
+- Nenhum dado de cartão é recebido, armazenado ou trafegado; checkout e portal são hospedados pelo Stripe. Apenas ids opacos do Stripe, plano, ciclo, status, datas e metadados ficam no banco.
+- Segredos, tokens, URLs de checkout/portal e valores/ids de cobrança não são registrados em log nem expostos em OpenAPI/erros. Respostas de erro são genéricas (`502`/`503`).
+- Rotas de usuário derivam o usuário exclusivamente de `X-User-ID` (injetado pelo gateway a partir do JWT); nunca aceitam `userId` do corpo/query. Usuário só enxerga a própria assinatura/portal/entitlements.
+- Rotas `ADMIN` exigem `X-User-Roles` contendo `ADMIN` (gateway bloqueia `/payments/admin/**` para não-ADMIN com **403** e o serviço revalida com **403**); rotas `/internal/**` não são expostas pelo gateway (404) e exigem `X-Internal-Token`. O webhook continua sendo o único caminho público do serviço no gateway.
+- O webhook rejeita payload sem assinatura válida (400) e é idempotente por `event_id`; para assinaturas o estado local nunca confia no payload, sempre re-busca o estado canônico no Stripe.
+- LGPD: a função `lgpd_purge_user` do banco `payments` apaga `payment_links`, `subscriptions` e `stripe_customers` do titular por `user_id` (metadados do cliente incluídos) e é instalada no boot; `payment_webhook_events` não tem dados pessoais (só ids de eventos). A função SQL **não** chama o Stripe: o Stripe Customer/assinatura/faturas permanecem na conta Stripe após a purga local (limitação operacional — ver abaixo).
 
 ## Limitações conhecidas
 
-- A expiração é por tempo desde a criação do link (`PAYMENTS_LINK_TTL_DAYS`); não há cancelamento manual pelo usuário nem reativação do mesmo link no Stripe (ao gerar um novo, os anteriores `CANCELED`/`EXPIRED` são desativados em best-effort).
-- Não há cobrança recorrente, assinaturas, estorno ou conciliação de repasses; o escopo é link de pagamento avulso em BRL. Eventos `payment_intent.payment_failed` não são tratados (o `async_payment_failed` já cobre a falha assíncrona do checkout).
-- Em produção é necessário cadastrar a URL pública `https://<domínio>/payments/webhooks/stripe` no painel do Stripe e configurar as chaves live/segredo do webhook.
+- Fase 1 é a fundação de assinaturas: os entitlements são calculados e expostos, mas os apps de produto (`finances`, `budgets`, `fitness`) ainda não aplicam os bloqueios/limites (fase 2). `STUDY` não está no catálogo nem nos entitlements.
+- Links de pagamento avulsos: a expiração é por tempo desde a criação (`PAYMENTS_LINK_TTL_DAYS`); não há cancelamento manual pelo usuário nem reativação do mesmo link no Stripe (ao gerar um novo, os anteriores `CANCELED`/`EXPIRED` são desativados em best-effort). Eventos `payment_intent.payment_failed` não são tratados para links (o `async_payment_failed` cobre a falha assíncrona do checkout).
+- Assinaturas: sem portal/checkout configurados no dashboard do Stripe (produtos/preços/portal) o fluxo responde 503/502; o serviço não provisiona Price IDs (vêm de env). O portal responde 404 enquanto o usuário não tiver Stripe Customer criado por um checkout.
+- Sem cache de entitlements: cada consulta lê assinaturas/planos e, na rota interna, consulta `users` em best-effort (timeout curto).
+- `lgpd_purge_user` purga apenas o banco local (`subscriptions`/`stripe_customers`); a exclusão do Stripe Customer e de assinaturas/faturas no Stripe precisa ser feita fora do fluxo SQL (painel/API do Stripe ou rotina operacional futura). Eventos de webhook já processados permanecem em `payment_webhook_events` sem dados pessoais.
+- A listagem ADMIN carrega as assinaturas filtradas por plano/ciclo/usuário e aplica o filtro de status efetivo em memória antes de paginar (adequado ao volume atual; pode migrar para consulta SQL quando crescer).
+- Em produção é necessário cadastrar a URL pública `https://<domínio>/payments/webhooks/stripe` no painel do Stripe (eventos de checkout, assinatura e fatura) e configurar as chaves live/segredo do webhook.
 
 ## Build e testes
 
@@ -72,4 +258,4 @@ Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exi
 mvn -pl payments -am test
 ```
 
-Testes não chamam o Stripe real: usam gateway mockado, servidor HTTP local para o SDK/cliente interno e H2 para persistência.
+Testes não chamam o Stripe real: usam gateway mockado, servidor HTTP local para o SDK/clientes internos e H2 para persistência. Há testes de integração com o contexto completo (webhook → idempotência → entitlements → admin/cancelamento) e com Stripe sem chaves (serviço sobe; checkout/portal/webhook 503).

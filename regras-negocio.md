@@ -89,17 +89,24 @@
 - O gateway valida token e, para os serviços com `AppScope` (`budgets`, `finances`,
   `study`, `fitness`), exige `aud` (app) + role da rota; injeta `X-User-ID` e
   `X-User-Roles` (CSV). O serviço de destino confia nesses headers.
+- O `payments` não tem `AppScope` próprio: o gateway valida o JWT, injeta
+  `X-User-ID`/`X-User-Roles` e bloqueia `/payments/admin/**` (e `/payments/admin`) com
+  **403** para quem não tem a role `ADMIN`; o próprio `payments` revalida `X-User-ID`
+  (401) e `ADMIN` (403) como segunda camada. O webhook `POST /payments/webhooks/stripe`
+  é público; `/payments/internal/**` responde 404 no gateway.
 - O serviço `tasks` é compartilhado por `STUDY` e `BUDGETS` (lembretes): o gateway aceita
   token cujo `aud` seja um dos dois, injeta `X-App-Scope` com a aplicação do token e o
   service devolve (e altera) somente tarefas com o `source` correspondente. Origem no
   token de outra aplicação → 403; tarefa de outra origem → 404.
 - Rotas `/internal/**` são bloqueadas no gateway com 404, mesmo com token válido. As
   consultas internas `fitness -> users` (`/internal/profiles*`), `assistant -> finances`
-  (`/internal/assistant/**`), `budgets -> payments` (`/internal/payment-links`) e
-  `payments -> budgets` (`/internal/budgets/payment-status`) usam o segredo compartilhado
-  `X-Internal-Token` (comparação em tempo constante; ausente/errado/blank → 403, falha
-  fechada) e nunca são expostas ao cliente; o `finances` também consulta
-  `/internal/profiles` do `users` para vincular convites a contas existentes.
+  (`/internal/assistant/**`), `budgets -> payments` (`/internal/payment-links`),
+  `payments -> budgets` (`/internal/budgets/payment-status`), `apps -> payments`
+  (`/internal/entitlements`) e `payments -> users` (`/internal/profiles?ids=`) usam o
+  segredo compartilhado `X-Internal-Token` (comparação em tempo constante;
+  ausente/errado/blank → 403, falha fechada) e nunca são expostas ao cliente; o
+  `finances` também consulta `/internal/profiles` do `users` para vincular convites a
+  contas existentes.
 - No `fitness`, o gateway garante apenas `aud` + role `HEALTH_*`; o serviço valida o
   vínculo aluno ↔ profissional, o domínio (treinos vs dieta) e o modo somente leitura do
   aluno.
@@ -188,6 +195,21 @@
 - O callback interno ao `budgets` (`POST /internal/budgets/payment-status`, `X-Internal-Token`) ignora link obsoleto (200), trata `PAID` como terminal (sem downgrade, idempotente) e não altera `BudgetStatus`, URL ou valor.
 - Segurança/LGPD: nenhum dado de cartão é armazenado ou trafegado (checkout hospedado pelo Stripe); apenas metadados/status/URL/valor e ids de eventos ficam no banco. Segredos, tokens, URLs de pagamento e valores nunca entram em log, OpenAPI ou mensagens de erro; falhas de integração respondem 502/503 genéricos. Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o `payments` sobe normalmente, mas geração de link/webhook respondem 503.
 
+## 5.2 Assinaturas e entitlements
+
+- **Catálogo** (seed `V3__subscriptions.sql`/`PlanCatalogSeeder`; preços em BRL):
+  - `FINANCES` (Finanças): R$ 20,00/mês, R$ 57,00/trimestre, R$ 216,00/ano; concede `FINANCES`.
+  - `BUDGETS` (Orçamentos): R$ 30,00/mês, R$ 85,50/trimestre, R$ 324,00/ano; concede `FINANCES` + `BUDGETS` (combo).
+  - `ALL` (Tudo): R$ 60,00/mês, R$ 171,00/trimestre, R$ 648,00/ano; concede `FINANCES` + `BUDGETS` + `FITNESS` (`STUDY` fica fora nesta fase).
+  - Ciclos `MONTHLY`/`QUARTERLY`/`YEARLY`; trial padrão de 3 dias (`PAYMENTS_TRIAL_DAYS`). Os Price IDs do Stripe por plano/ciclo vêm de env (`STRIPE_PRICE_*`), nunca do banco; ausente → checkout **503**.
+- **Checkout/Portal**: apenas o usuário autenticado (`X-User-ID`, nunca `userId` do corpo/query) compra para si. O `payments` mantém um Stripe Customer por usuário (`stripe_customers`); o checkout é `mode=subscription` com metadata `userId`/`planCode`/`cycle` e `client_reference_id`. Usuário com assinatura elegível → 409; com checkout `PENDING` não expirado → 409 (expirado é cancelado e substituído). Portal sem Customer → 404. Sem chaves Stripe ou Price ID → 503.
+- **Status**: `PENDING` (checkout iniciado / `incomplete`), `TRIALING`, `ACTIVE`, `CANCELED` e `GRACE` (carência após `invoice.payment_failed`/`past_due` por `PAYMENTS_GRACE_DAYS`, padrão 1 dia; a carência nunca é estendida por eventos repetidos; expirada vira `CANCELED`). `cancel_at_period_end=true` mantém o acesso até `currentPeriodEnd`; depois disso o status efetivo é `CANCELED`.
+- **Webhook** (`POST /payments/webhooks/stripe`, público, idempotente por `event_id`): eventos de assinatura/fatura (`checkout.session.completed` com assinatura, `checkout.session.expired` de checkout de assinatura, `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`) re-buscam sempre o estado canônico da assinatura no Stripe e derivam o status local; nunca confiam no payload. Eventos de link de pagamento de orçamento continuam no fluxo anterior (§5.1). O evento só é gravado como processado após o processamento local concluir.
+- **Entitlements** (`GET /payments/internal/entitlements?userId=`, `X-Internal-Token`, gateway 404; também embutidos em `GET /payments/subscriptions/me`): `apps` traz sempre `FINANCES`, `BUDGETS` e `FITNESS` (`STUDY` não é exposto). Assinatura efetivamente elegível (`TRIALING`/`ACTIVE`/`GRACE` com `graceUntil` futuro e período não vencido quando `cancel_at_period_end`) libera os apps do plano em `plan=PAY`; sem assinatura elegível o app fica `FREE`; várias assinaturas elegíveis → união dos apps. `ADMIN` recebe sempre os 3 apps em `PAY` sem assinatura (via `X-User-Roles` em `/subscriptions/me` ou perfil do `users` na rota interna, consultado em best-effort). `limits` com `null` = ilimitado; formatos exatos em [`payments/README.md`](payments/README.md).
+- **ADMIN** (`/payments/admin/subscriptions...`, role `ADMIN` obrigatória no gateway e no serviço): listagem paginada com filtros `status` (efetivo), `planCode`, `cycle`, `userId`; cancelamento imediato ou no fim do período (`atPeriodEnd`); reembolso da última cobrança paga; `resync` do estado canônico. Ações sem vínculo Stripe quando exigem Stripe → 409; já cancelada → 409; falha do Stripe → 502/503. O usuário comum nunca acessa essas rotas (403).
+- **Segurança/LGPD**: sem dados de cartão no banco (checkout/portal hospedados no Stripe); nenhuma URL de checkout/portal, segredo, token ou id de cobrança vai para log/erro/OpenAPI; respostas de erro do gateway são genéricas (502/503). `lgpd_purge_user` apaga `subscriptions`, `stripe_customers` e `payment_links` do titular; a exclusão do Customer/assinaturas no Stripe não é feita pela função SQL (limitação operacional documentada).
+- **Escopo**: fase 1 entrega catálogo, cobrança recorrente, webhooks, entitlements e ADMIN; os apps de produto ainda não aplicam bloqueios/limites (fase 2).
+
 ## 6. Exclusão de dados
 
 - Exclusões de negócio são **soft delete** (`status = DELETED` + `@SQLRestriction`).
@@ -196,6 +218,9 @@
 - **Exceção consciente**: a solicitação de exclusão de dados do titular (LGPD, só por
   e-mail) faz **hard delete** via `lgpd_purge_user` apenas nos fluxos de purga
   (`scripts/purge-user`); todo o resto continua soft delete.
+- No `payments`, a purga cobre `payment_links`, `subscriptions` e `stripe_customers`; a
+  remoção do Stripe Customer/assinaturas/faturas na conta Stripe não é executada pela
+  função SQL e precisa ser tratada operacionalmente (limitação conhecida).
 
 ## 7. Links e páginas centrais
 

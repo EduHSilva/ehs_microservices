@@ -11,6 +11,18 @@ public class PaymentExceptions {
         }
     }
 
+    public static class UnauthorizedException extends RuntimeException {
+        public UnauthorizedException(String message) {
+            super(message);
+        }
+    }
+
+    public static class ForbiddenException extends RuntimeException {
+        public ForbiddenException(String message) {
+            super(message);
+        }
+    }
+
     public static class NotFoundException extends RuntimeException {
         public NotFoundException(String message) {
             super(message);
@@ -49,6 +61,12 @@ public class PaymentExceptions {
 
     public static class BudgetCallbackException extends RuntimeException {
         public BudgetCallbackException(String message) {
+            super(message);
+        }
+    }
+
+    public static class UsersClientException extends RuntimeException {
+        public UsersClientException(String message) {
             super(message);
         }
     }

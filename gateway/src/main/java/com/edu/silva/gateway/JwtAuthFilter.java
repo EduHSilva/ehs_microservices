@@ -101,6 +101,14 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
             exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
             return exchange.getResponse().setComplete();
         }
+        // O payments não tem AppScope; rotas administrativas de assinaturas exigem ADMIN.
+        boolean paymentsRoute = "payments".equalsIgnoreCase(service)
+                || (route != null && "payments".equalsIgnoreCase(route.getId()));
+        if (paymentsRoute && (path.startsWith("/admin") || path.startsWith("/payments/admin"))
+                && (roles == null || !roles.contains("ADMIN"))) {
+            exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
+            return exchange.getResponse().setComplete();
+        }
 
         Optional<AppScope> appScope = AppScope.fromService(service);
         // `tasks` é compartilhado pelo StudyFlow e pelo Orçamentos (lembretes). Sem app

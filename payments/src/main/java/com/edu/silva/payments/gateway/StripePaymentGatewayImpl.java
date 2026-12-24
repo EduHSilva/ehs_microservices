@@ -7,20 +7,40 @@ import com.stripe.StripeClient;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Event;
+import com.stripe.model.Invoice;
+import com.stripe.model.InvoicePayment;
 import com.stripe.model.PaymentLink;
+import com.stripe.model.Refund;
+import com.stripe.model.StripeCollection;
+import com.stripe.model.Subscription;
+import com.stripe.model.SubscriptionItem;
+import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
+import com.stripe.param.CustomerCreateParams;
+import com.stripe.param.InvoiceListParams;
+import com.stripe.param.InvoicePaymentListParams;
 import com.stripe.param.PaymentLinkCreateParams;
 import com.stripe.param.PaymentLinkUpdateParams;
+import com.stripe.param.RefundCreateParams;
+import com.stripe.param.SubscriptionUpdateParams;
+import com.stripe.param.checkout.SessionCreateParams;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 
 @Component
 public class StripePaymentGatewayImpl implements StripePaymentGateway {
 
     private static final int CONNECT_TIMEOUT_MS = 5_000;
     private static final int READ_TIMEOUT_MS = 15_000;
+    private static final String META_USER_ID = "userId";
+    private static final String META_PLAN_CODE = "planCode";
+    private static final String META_CYCLE = "cycle";
 
     private final ObjectMapper objectMapper;
     private final StripeClient stripeClient;
@@ -53,10 +73,7 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
 
     @Override
     public CreatedPaymentLink createPaymentLink(CreatePaymentLinkCommand command) {
-        if (!secretKeyConfigured || stripeClient == null) {
-            throw new PaymentExceptions.PaymentGatewayNotConfiguredException(
-                    "Pagamento indisponível: Stripe não configurado");
-        }
+        StripeClient client = requireClient();
 
         String stripeCurrency = command.currency().toLowerCase(Locale.ROOT);
         PaymentLinkCreateParams.LineItem.PriceData.ProductData productData =
@@ -91,7 +108,7 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
         }
 
         try {
-            PaymentLink link = stripeClient.v1().paymentLinks().create(params.build());
+            PaymentLink link = client.v1().paymentLinks().create(params.build());
             if (link == null || link.getId() == null || link.getId().isBlank()
                     || link.getUrl() == null || link.getUrl().isBlank()) {
                 throw new PaymentExceptions.PaymentGatewayException(
@@ -106,10 +123,7 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
 
     @Override
     public void deactivatePaymentLink(String stripePaymentLinkId) {
-        if (!secretKeyConfigured || stripeClient == null) {
-            throw new PaymentExceptions.PaymentGatewayNotConfiguredException(
-                    "Pagamento indisponível: Stripe não configurado");
-        }
+        StripeClient client = requireClient();
         if (stripePaymentLinkId == null || stripePaymentLinkId.isBlank()) {
             return;
         }
@@ -117,10 +131,229 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
             PaymentLinkUpdateParams params = PaymentLinkUpdateParams.builder()
                     .setActive(false)
                     .build();
-            stripeClient.v1().paymentLinks().update(stripePaymentLinkId, params);
+            client.v1().paymentLinks().update(stripePaymentLinkId, params);
         } catch (StripeException e) {
             throw new PaymentExceptions.PaymentGatewayException(
                     "Falha ao desativar link de pagamento no provedor");
+        }
+    }
+
+    @Override
+    public CreatedCustomer createCustomer(CreateCustomerCommand command) {
+        StripeClient client = requireClient();
+        CustomerCreateParams.Builder builder = CustomerCreateParams.builder();
+        if (command.email() != null && !command.email().isBlank()) {
+            builder.setEmail(command.email());
+        }
+        if (command.name() != null && !command.name().isBlank()) {
+            builder.setName(command.name());
+        }
+        if (command.metadata() != null && !command.metadata().isEmpty()) {
+            builder.setMetadata(command.metadata());
+        }
+        try {
+            com.stripe.model.Customer customer = client.v1().customers().create(builder.build());
+            if (customer == null || customer.getId() == null || customer.getId().isBlank()) {
+                throw new PaymentExceptions.PaymentGatewayException(
+                        "Resposta inválida do provedor de pagamento");
+            }
+            return new CreatedCustomer(customer.getId());
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao criar cliente no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public CreatedCheckoutSession createCheckoutSession(CreateCheckoutSessionCommand command) {
+        StripeClient client = requireClient();
+        SessionCreateParams.SubscriptionData.Builder subscriptionData =
+                SessionCreateParams.SubscriptionData.builder()
+                        .putAllMetadata(safeMetadata(command.metadata()));
+        if (command.trialPeriodDays() != null && command.trialPeriodDays() > 0) {
+            subscriptionData.setTrialPeriodDays(command.trialPeriodDays().longValue());
+        }
+
+        SessionCreateParams.Builder builder = SessionCreateParams.builder()
+                .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
+                .setCustomer(command.stripeCustomerId())
+                .setSuccessUrl(command.successUrl())
+                .setCancelUrl(command.cancelUrl())
+                .addLineItem(SessionCreateParams.LineItem.builder()
+                        .setPrice(command.stripePriceId())
+                        .setQuantity(1L)
+                        .build())
+                .putAllMetadata(safeMetadata(command.metadata()))
+                .setSubscriptionData(subscriptionData.build());
+        if (command.clientReferenceId() != null && !command.clientReferenceId().isBlank()) {
+            builder.setClientReferenceId(command.clientReferenceId());
+        }
+        try {
+            Session session = client.v1().checkout().sessions().create(builder.build());
+            if (session == null || session.getId() == null || session.getId().isBlank()
+                    || session.getUrl() == null || session.getUrl().isBlank()) {
+                throw new PaymentExceptions.PaymentGatewayException(
+                        "Resposta inválida do provedor de pagamento");
+            }
+            Instant expiresAt = session.getExpiresAt() == null
+                    ? null
+                    : Instant.ofEpochSecond(session.getExpiresAt());
+            return new CreatedCheckoutSession(session.getId(), session.getUrl(), expiresAt);
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao criar sessão de checkout no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public CreatedPortalSession createPortalSession(String stripeCustomerId, String returnUrl) {
+        StripeClient client = requireClient();
+        com.stripe.param.billingportal.SessionCreateParams params =
+                com.stripe.param.billingportal.SessionCreateParams.builder()
+                        .setCustomer(stripeCustomerId)
+                        .setReturnUrl(returnUrl)
+                        .build();
+        try {
+            com.stripe.model.billingportal.Session session =
+                    client.v1().billingPortal().sessions().create(params);
+            if (session == null || session.getUrl() == null || session.getUrl().isBlank()) {
+                throw new PaymentExceptions.PaymentGatewayException(
+                        "Resposta inválida do provedor de pagamento");
+            }
+            return new CreatedPortalSession(session.getUrl());
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao criar sessão do portal de cobrança no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public StripeSubscriptionState retrieveSubscription(String stripeSubscriptionId) {
+        StripeClient client = requireClient();
+        try {
+            Subscription subscription = client.v1().subscriptions().retrieve(stripeSubscriptionId);
+            return parseSubscriptionState(subscription);
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao consultar assinatura no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public StripeSubscriptionState cancelSubscription(String stripeSubscriptionId) {
+        StripeClient client = requireClient();
+        try {
+            Subscription subscription = client.v1().subscriptions().cancel(stripeSubscriptionId);
+            return parseSubscriptionState(subscription);
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao cancelar assinatura no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public StripeSubscriptionState updateCancelAtPeriodEnd(
+            String stripeSubscriptionId,
+            boolean cancelAtPeriodEnd
+    ) {
+        StripeClient client = requireClient();
+        try {
+            SubscriptionUpdateParams params = SubscriptionUpdateParams.builder()
+                    .setCancelAtPeriodEnd(cancelAtPeriodEnd)
+                    .build();
+            Subscription subscription = client.v1().subscriptions().update(stripeSubscriptionId, params);
+            return parseSubscriptionState(subscription);
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao atualizar assinatura no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public void expireCheckoutSession(String checkoutSessionId) {
+        StripeClient client = requireClient();
+        if (checkoutSessionId == null || checkoutSessionId.isBlank()) {
+            return;
+        }
+        try {
+            client.v1().checkout().sessions().expire(checkoutSessionId);
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao expirar sessão de checkout no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public Optional<StripeRefund> refundLatestCharge(String stripeSubscriptionId) {
+        StripeClient client = requireClient();
+        try {
+            InvoiceListParams invoiceParams = InvoiceListParams.builder()
+                    .setSubscription(stripeSubscriptionId)
+                    .setStatus(InvoiceListParams.Status.PAID)
+                    .setLimit(1L)
+                    .build();
+            StripeCollection<Invoice> invoices = client.v1().invoices().list(invoiceParams);
+            if (invoices == null || invoices.getData() == null || invoices.getData().isEmpty()) {
+                return Optional.empty();
+            }
+            Invoice invoice = invoices.getData().get(0);
+            if (invoice == null || invoice.getId() == null || invoice.getId().isBlank()) {
+                return Optional.empty();
+            }
+
+            String chargeId = null;
+            String paymentIntentId = null;
+            InvoicePaymentListParams paymentParams = InvoicePaymentListParams.builder()
+                    .setInvoice(invoice.getId())
+                    .setStatus(InvoicePaymentListParams.Status.PAID)
+                    .setLimit(5L)
+                    .build();
+            StripeCollection<InvoicePayment> payments = client.v1().invoicePayments().list(paymentParams);
+            if (payments != null && payments.getData() != null) {
+                for (InvoicePayment payment : payments.getData()) {
+                    if (payment == null || payment.getPayment() == null) {
+                        continue;
+                    }
+                    InvoicePayment.Payment details = payment.getPayment();
+                    String candidateCharge = trimToNull(details.getCharge());
+                    String candidateIntent = trimToNull(details.getPaymentIntent());
+                    if (candidateCharge != null || candidateIntent != null) {
+                        chargeId = candidateCharge;
+                        paymentIntentId = candidateIntent;
+                        break;
+                    }
+                }
+            }
+            if (chargeId == null && paymentIntentId == null) {
+                return Optional.empty();
+            }
+
+            RefundCreateParams.Builder refundParams = RefundCreateParams.builder();
+            if (chargeId != null) {
+                refundParams.setCharge(chargeId);
+            } else {
+                refundParams.setPaymentIntent(paymentIntentId);
+            }
+            Refund refund = client.v1().refunds().create(refundParams.build());
+            if (refund == null) {
+                throw new PaymentExceptions.PaymentGatewayException(
+                        "Resposta inválida do provedor de pagamento");
+            }
+            Long amount = refund.getAmount() != null ? refund.getAmount() : invoice.getAmountPaid();
+            String currency = refund.getCurrency() != null ? refund.getCurrency() : invoice.getCurrency();
+            return Optional.of(new StripeRefund(
+                    refund.getId(),
+                    chargeId,
+                    paymentIntentId,
+                    amount,
+                    currency == null ? null : currency.toUpperCase(Locale.ROOT),
+                    refund.getStatus()
+            ));
+        } catch (PaymentExceptions.PaymentGatewayException e) {
+            throw e;
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao reembolsar cobrança no provedor de pagamento");
         }
     }
 
@@ -155,14 +388,32 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
             String currency = text(dataObject.get("currency"));
             String checkoutStatus = text(dataObject.get("status"));
 
+            String eventType = event.getType();
+            String subscriptionId = extractSubscriptionId(dataObject, eventType);
+            String customerId = extractId(dataObject.get("customer"));
+            String checkoutSessionId = isCheckoutSession(eventType, dataObject)
+                    ? text(dataObject.get("id"))
+                    : null;
+            Map<String, String> metadata = extractMetadata(dataObject);
+            String metadataUserId = metadata.get(META_USER_ID);
+            if (metadataUserId == null && checkoutSessionId != null) {
+                metadataUserId = trimToNull(text(dataObject.get("client_reference_id")));
+            }
+
             return new StripeWebhookEvent(
                     event.getId(),
-                    event.getType(),
+                    eventType,
                     paymentLinkId,
                     paymentStatus,
                     amountTotal,
                     currency,
-                    checkoutStatus
+                    checkoutStatus,
+                    subscriptionId,
+                    customerId,
+                    checkoutSessionId,
+                    metadataUserId,
+                    metadata.get(META_PLAN_CODE),
+                    metadata.get(META_CYCLE)
             );
         } catch (Exception e) {
             throw new PaymentExceptions.InvalidWebhookPayloadException(
@@ -170,18 +421,118 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
         }
     }
 
+    private StripeClient requireClient() {
+        if (!secretKeyConfigured || stripeClient == null) {
+            throw new PaymentExceptions.PaymentGatewayNotConfiguredException(
+                    "Pagamento indisponível: Stripe não configurado");
+        }
+        return stripeClient;
+    }
+
+    private StripeSubscriptionState parseSubscriptionState(Subscription subscription) {
+        if (subscription == null || subscription.getId() == null || subscription.getId().isBlank()) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Resposta inválida do provedor de pagamento");
+        }
+        String priceId = null;
+        Instant periodStart = null;
+        Instant periodEnd = null;
+        if (subscription.getItems() != null && subscription.getItems().getData() != null
+                && !subscription.getItems().getData().isEmpty()) {
+            SubscriptionItem item = subscription.getItems().getData().get(0);
+            if (item != null) {
+                if (item.getPrice() != null) {
+                    priceId = item.getPrice().getId();
+                }
+                if (item.getCurrentPeriodStart() != null) {
+                    periodStart = Instant.ofEpochSecond(item.getCurrentPeriodStart());
+                }
+                if (item.getCurrentPeriodEnd() != null) {
+                    periodEnd = Instant.ofEpochSecond(item.getCurrentPeriodEnd());
+                }
+            }
+        }
+        Instant trialEnd = subscription.getTrialEnd() == null
+                ? null
+                : Instant.ofEpochSecond(subscription.getTrialEnd());
+        Map<String, String> metadata = subscription.getMetadata() == null
+                ? Map.of()
+                : new HashMap<>(subscription.getMetadata());
+        return new StripeSubscriptionState(
+                subscription.getId(),
+                subscription.getCustomer(),
+                subscription.getStatus(),
+                priceId,
+                periodStart,
+                periodEnd,
+                Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd()),
+                trialEnd,
+                metadata
+        );
+    }
+
+    private boolean isCheckoutSession(String eventType, JsonNode dataObject) {
+        if (eventType != null && eventType.startsWith("checkout.session.")) {
+            return true;
+        }
+        return "checkout.session".equals(text(dataObject.get("object")));
+    }
+
+    private String extractSubscriptionId(JsonNode dataObject, String eventType) {
+        if (eventType != null && eventType.startsWith("customer.subscription.")) {
+            return trimToNull(text(dataObject.get("id")));
+        }
+        String direct = extractId(dataObject.get("subscription"));
+        if (direct != null) {
+            return direct;
+        }
+        JsonNode parentDetails = dataObject.path("parent").path("subscription_details");
+        if (parentDetails.isObject()) {
+            String nested = extractId(parentDetails.get("subscription"));
+            if (nested != null) {
+                return nested;
+            }
+        }
+        return null;
+    }
+
+    private Map<String, String> extractMetadata(JsonNode dataObject) {
+        JsonNode node = dataObject.get("metadata");
+        if (node == null || !node.isObject()) {
+            JsonNode parentDetails = dataObject.path("parent").path("subscription_details");
+            node = parentDetails.isObject() ? parentDetails.get("metadata") : null;
+        }
+        Map<String, String> metadata = new HashMap<>();
+        if (node != null && node.isObject()) {
+            node.fields().forEachRemaining(entry -> {
+                String value = text(entry.getValue());
+                if (value != null) {
+                    metadata.put(entry.getKey(), value);
+                }
+            });
+        }
+        return metadata;
+    }
+
     private String extractPaymentLinkId(JsonNode dataObject) {
-        JsonNode node = dataObject.get("payment_link");
+        return extractId(dataObject.get("payment_link"));
+    }
+
+    private String extractId(JsonNode node) {
         if (node == null || node.isNull()) {
             return null;
         }
         if (node.isTextual()) {
-            return node.asText();
+            return trimToNull(node.asText());
         }
         if (node.isObject()) {
-            return text(node.get("id"));
+            return trimToNull(text(node.get("id")));
         }
         return null;
+    }
+
+    private Map<String, String> safeMetadata(Map<String, String> metadata) {
+        return metadata == null ? Map.of() : metadata;
     }
 
     private Long longValue(JsonNode node) {
@@ -196,5 +547,13 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
             return null;
         }
         return node.asText();
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

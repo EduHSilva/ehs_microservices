@@ -37,17 +37,20 @@ public class PaymentService {
     private final PaymentWebhookEventRepository webhookEventRepository;
     private final StripePaymentGateway stripeGateway;
     private final BudgetsClient budgetsClient;
+    private final SubscriptionService subscriptionService;
 
     public PaymentService(
             PaymentLinkRepository paymentLinkRepository,
             PaymentWebhookEventRepository webhookEventRepository,
             StripePaymentGateway stripeGateway,
-            BudgetsClient budgetsClient
+            BudgetsClient budgetsClient,
+            SubscriptionService subscriptionService
     ) {
         this.paymentLinkRepository = paymentLinkRepository;
         this.webhookEventRepository = webhookEventRepository;
         this.stripeGateway = stripeGateway;
         this.budgetsClient = budgetsClient;
+        this.subscriptionService = subscriptionService;
     }
 
     public PaymentLinkResponse createPaymentLink(CreatePaymentLinkRequest request) {
@@ -114,6 +117,12 @@ public class PaymentService {
         }
 
         if (webhookEventRepository.existsById(event.eventId())) {
+            return;
+        }
+
+        if (subscriptionService.handlesEvent(event)) {
+            subscriptionService.handleSubscriptionWebhook(event);
+            recordProcessed(event);
             return;
         }
 

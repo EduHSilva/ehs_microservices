@@ -289,6 +289,87 @@ class JwtAuthFilterTest {
         assertThat(captured.get()).isNull();
     }
 
+    @Test
+    void shouldHidePaymentsInternalEntitlementsEvenWithValidToken() {
+        MockServerWebExchange exchange = exchange(
+                "/payments/internal/entitlements", "payments", "Bearer token");
+        stubToken("token", USER_ID, List.of("ADMIN"), List.of("FINANCES"));
+
+        filter.filter(exchange, ex -> Mono.empty()).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void shouldForbidPaymentsAdminWithoutAdminRole() {
+        MockServerWebExchange exchange = exchange(
+                "/payments/admin/subscriptions", "payments", "Bearer token");
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldAllowPaymentsAdminWithAdminRole() {
+        MockServerWebExchange exchange = exchange(
+                "/payments/admin/subscriptions", "payments", "Bearer token");
+        stubToken("token", USER_ID, List.of("ADMIN"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID"))
+                .isEqualTo(USER_ID);
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-Roles"))
+                .isEqualTo("ADMIN");
+    }
+
+    @Test
+    void shouldDetectPaymentsAdminRouteByRouteId() {
+        MockServerWebExchange exchange = exchangeWithRouteId(
+                "/billing/admin/subscriptions", "billing", "payments", "Bearer token");
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldAllowAuthenticatedPaymentsUserRoutesWithoutAppScope() {
+        MockServerWebExchange exchange = exchange(
+                "/payments/subscriptions/me", "payments", "Bearer token");
+        stubToken("token", USER_ID, List.of("USER"), List.of("BUDGETS"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID"))
+                .isEqualTo(USER_ID);
+    }
+
     private MockServerWebExchange exchangeWithRouteId(
             String path, String service, String routeId, String authorization) {
         MockServerWebExchange exchange = MockServerWebExchange.from(

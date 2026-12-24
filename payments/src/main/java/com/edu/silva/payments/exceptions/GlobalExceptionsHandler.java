@@ -21,6 +21,16 @@ public class GlobalExceptionsHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new ApiError(ex.getMessage()));
     }
 
+    @ExceptionHandler(PaymentExceptions.UnauthorizedException.class)
+    public ResponseEntity<ApiError> handleUnauthorized(PaymentExceptions.UnauthorizedException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ApiError(ex.getMessage()));
+    }
+
+    @ExceptionHandler(PaymentExceptions.ForbiddenException.class)
+    public ResponseEntity<ApiError> handleForbidden(PaymentExceptions.ForbiddenException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiError(ex.getMessage()));
+    }
+
     @ExceptionHandler(PaymentExceptions.NotFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(PaymentExceptions.NotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ApiError(ex.getMessage()));

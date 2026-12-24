@@ -48,6 +48,8 @@ class PaymentServiceTest {
     private StripePaymentGateway stripeGateway;
     @Mock
     private BudgetsClient budgetsClient;
+    @Mock
+    private SubscriptionService subscriptionService;
 
     private PaymentService service;
     private UUID budgetId;
@@ -56,7 +58,8 @@ class PaymentServiceTest {
     @BeforeEach
     void setUp() {
         service = new PaymentService(
-                paymentLinkRepository, webhookEventRepository, stripeGateway, budgetsClient);
+                paymentLinkRepository, webhookEventRepository, stripeGateway, budgetsClient,
+                subscriptionService);
         budgetId = UUID.randomUUID();
         userId = UUID.randomUUID();
     }
@@ -738,4 +741,39 @@ class PaymentServiceTest {
         verifyNoInteractions(paymentLinkRepository, budgetsClient, stripeGateway);
     }
 
+    @Test
+    void shouldRouteSubscriptionWebhookAndRecordEvent() {
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_sub_1", "customer.subscription.updated", null, null, null, null, null,
+                "sub_1", "cus_1", null, userId.toString(), "FINANCES", "MONTHLY");
+        stubEvent(event);
+        stubEventSave();
+        when(webhookEventRepository.existsById("evt_sub_1")).thenReturn(false);
+        when(subscriptionService.handlesEvent(event)).thenReturn(true);
+
+        service.handleWebhook("payload", "sig");
+
+        verify(subscriptionService).handleSubscriptionWebhook(event);
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+        verifyNoInteractions(paymentLinkRepository, budgetsClient);
+    }
+
+    @Test
+    void shouldNotRecordSubscriptionEventWhenHandlerFails() {
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_sub_2", "invoice.payment_failed", null, null, null, null, null,
+                "sub_1", "cus_1", null, null, null, null);
+        stubEvent(event);
+        when(webhookEventRepository.existsById("evt_sub_2")).thenReturn(false);
+        when(subscriptionService.handlesEvent(event)).thenReturn(true);
+        doThrow(new PaymentExceptions.PaymentGatewayException("Stripe indisponível"))
+                .when(subscriptionService).handleSubscriptionWebhook(event);
+
+        assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                .isInstanceOf(PaymentExceptions.PaymentGatewayException.class);
+
+        verify(subscriptionService).handleSubscriptionWebhook(event);
+        verify(webhookEventRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(paymentLinkRepository, budgetsClient);
+    }
 }
