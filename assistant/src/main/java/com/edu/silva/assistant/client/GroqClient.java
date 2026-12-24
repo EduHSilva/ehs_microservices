@@ -59,7 +59,7 @@ public class GroqClient {
             return call(primary, messages, tools, onDelta);
         } catch (GroqException ex) {
             if (ex.status() == 400 && tools != null && !tools.isEmpty() && mentionsTools(ex.getMessage())) {
-                log.warn("Groq rejected tools; retrying without them: {}", ex.getMessage());
+                log.warn("Groq rejected tools (status={}); retrying without them", ex.status());
                 return call(primary, messages, null, onDelta);
             }
             String fallback = properties.groq().fallbackModel();

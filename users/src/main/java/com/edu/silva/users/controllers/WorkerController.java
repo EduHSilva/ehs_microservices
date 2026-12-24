@@ -7,7 +7,9 @@ import com.edu.silva.users.domain.dtos.requests.UpdateWorkerRequestDTO;
 import com.edu.silva.users.domain.dtos.responses.WorkerResponseDTO;
 import com.edu.silva.users.domain.entities.User;
 import com.edu.silva.users.services.WorkerService;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.NonNull;
 import org.springframework.data.domain.Page;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+@Tag(name = "Workers", description = "Employees, helpers and third-party professionals")
 @RestController
 @SecurityRequirement(name = "bearerAuth")
 public class WorkerController {
@@ -29,6 +32,7 @@ public class WorkerController {
         this.service = workerService;
     }
 
+    @Operation(summary = "List professionals", description = "Paginated search with optional name and type filters.")
     @GetMapping("/workers")
     public ResponseEntity<@NonNull DefaultResponse<PageResponse<WorkerResponseDTO>>> getAll(
             @AuthenticationPrincipal User principal,
@@ -44,6 +48,7 @@ public class WorkerController {
         );
     }
 
+    @Operation(summary = "Create professional", description = "Registers an employee, helper or third party for the authenticated user.")
     @PostMapping("/workers")
     public ResponseEntity<@NonNull DefaultResponse<WorkerResponseDTO>> add(
             @AuthenticationPrincipal User principal,
@@ -56,6 +61,7 @@ public class WorkerController {
         );
     }
 
+    @Operation(summary = "Get professional by id")
     @GetMapping("/workers/{id}")
     public ResponseEntity<@NonNull DefaultResponse<WorkerResponseDTO>> get(
             @AuthenticationPrincipal User principal,
@@ -67,6 +73,7 @@ public class WorkerController {
         );
     }
 
+    @Operation(summary = "Delete professional")
     @DeleteMapping("/workers/{id}")
     public ResponseEntity<@NonNull DefaultResponse<Void>> delete(
             @AuthenticationPrincipal User principal,
@@ -78,6 +85,7 @@ public class WorkerController {
         );
     }
 
+    @Operation(summary = "Update professional")
     @PutMapping("/workers/{id}")
     public ResponseEntity<@NonNull DefaultResponse<WorkerResponseDTO>> update(
             @AuthenticationPrincipal User principal,

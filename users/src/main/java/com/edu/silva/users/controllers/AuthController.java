@@ -18,6 +18,7 @@ import com.edu.silva.users.services.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.NonNull;
 import org.springframework.http.HttpHeaders;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+@Tag(name = "Auth", description = "Authentication, registration and password flows")
 @RestController
 @RequestMapping("auth")
 public class AuthController {
@@ -155,6 +157,9 @@ public class AuthController {
                 .orElseThrow(CustomExceptions.InvalidTokenException::new);
     }
 
+    @Operation(
+            summary = "Log in",
+            description = "Authenticates with email and password or a Google ID token and returns a JWT scoped to the requested app.")
     @PostMapping("login")
     public ResponseEntity<DefaultResponse<LoginResponseDTO>> login(@RequestBody @Valid AuthRequestDTO dto) {
         Optional<LoginResponseDTO> result = service.login(dto);
@@ -165,6 +170,8 @@ public class AuthController {
         return ResponseEntity.ok(new DefaultResponse<>("Auth successfully verified", result.get()));
     }
 
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Invalidate all sessions", description = "Revokes the authenticated user's active tokens by bumping the token version.")
     @PostMapping("logout-all")
     public ResponseEntity<DefaultResponse<Void>> logoutAll(@AuthenticationPrincipal User user) {
         service.invalidateSessions(user.getId());

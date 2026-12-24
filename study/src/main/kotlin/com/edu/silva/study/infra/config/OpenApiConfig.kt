@@ -3,6 +3,7 @@ package com.edu.silva.study.infra.config
 import io.swagger.v3.oas.models.Components
 import io.swagger.v3.oas.models.OpenAPI
 import io.swagger.v3.oas.models.info.Info
+import io.swagger.v3.oas.models.security.SecurityRequirement
 import io.swagger.v3.oas.models.security.SecurityScheme
 import io.swagger.v3.oas.models.servers.Server
 import org.springframework.context.annotation.Bean
@@ -17,13 +18,14 @@ class OpenApiConfig {
                 Info()
                     .title("Study API")
                     .version("1.0.0")
-                    .description("API responsible for study management")
+                    .description("API responsible for notes, projects, focus sessions, SRS flashcards, "
+                        + "ABNT review and exam simulations")
             )
             .servers(
                 listOf<Server?>(
                     Server()
                         .url("/study")
-                        .description("study")
+                        .description("Gateway")
                 )
             ).components(
                 Components()
@@ -34,6 +36,8 @@ class OpenApiConfig {
                             .scheme("bearer")
                             .bearerFormat("JWT")
                     )
+            ).addSecurityItem(
+                SecurityRequirement().addList("bearerAuth")
             )
     }
 }

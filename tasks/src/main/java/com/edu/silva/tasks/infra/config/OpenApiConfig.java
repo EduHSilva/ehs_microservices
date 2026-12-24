@@ -20,7 +20,8 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Tasks API")
                         .version("1.0.0")
-                        .description("API responsible for tasks management"))
+                        .description("API responsible for shared tasks and recurrences, including "
+                                + "Study tasks and Budgets reminders"))
                 .servers(List.of(
                         new Server()
                                 .url("/tasks")

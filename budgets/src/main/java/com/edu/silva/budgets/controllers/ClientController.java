@@ -6,6 +6,8 @@ import com.edu.silva.budgets.domain.dtos.requests.NewClientRequestDTO;
 import com.edu.silva.budgets.domain.dtos.requests.UpdateClientRequestDTO;
 import com.edu.silva.budgets.domain.dtos.responses.ClientResponseDTO;
 import com.edu.silva.budgets.services.ClientService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.NonNull;
 import org.springframework.data.domain.Page;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+@Tag(name = "Clients", description = "Clients owned by the authenticated user")
 @RestController
 public class ClientController {
 
@@ -25,6 +28,7 @@ public class ClientController {
         this.service = clientService;
     }
 
+    @Operation(summary = "List clients", description = "Lists the authenticated user's clients with optional name and status filters.")
     @GetMapping("/clients")
     public ResponseEntity<@NonNull DefaultResponse<PageResponse<ClientResponseDTO>>> getAll(
             @RequestParam(defaultValue = "0") int page,
@@ -39,6 +43,7 @@ public class ClientController {
         );
     }
 
+    @Operation(summary = "Create client", description = "Creates a client for the authenticated user.")
     @PostMapping("/clients")
     public ResponseEntity<@NonNull DefaultResponse<ClientResponseDTO>> add(
             @RequestBody @Valid NewClientRequestDTO dto
@@ -50,6 +55,7 @@ public class ClientController {
         );
     }
 
+    @Operation(summary = "Get client by id", description = "Returns a client owned by the authenticated user.")
     @GetMapping("/clients/{id}")
     public ResponseEntity<@NonNull DefaultResponse<ClientResponseDTO>> get(
             @PathVariable UUID id
@@ -60,6 +66,7 @@ public class ClientController {
         );
     }
 
+    @Operation(summary = "Delete client", description = "Performs a logical delete, marking the client as DELETED.")
     @DeleteMapping("/clients/{id}")
     public ResponseEntity<@NonNull DefaultResponse<Void>> delete(
             @PathVariable UUID id
@@ -70,6 +77,7 @@ public class ClientController {
         );
     }
 
+    @Operation(summary = "Update client", description = "Updates a client owned by the authenticated user.")
     @PutMapping("/clients/{id}")
     public ResponseEntity<@NonNull DefaultResponse<ClientResponseDTO>> update(
             @PathVariable UUID id,

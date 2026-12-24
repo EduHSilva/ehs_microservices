@@ -19,7 +19,8 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Users API")
                         .version("1.0.0")
-                        .description("API responsible for user management"))
+                        .description("API responsible for authentication, users, roles, companies, "
+                                + "employees/helpers/third parties and internal profiles"))
                 .servers(List.of(
                         new Server()
                                 .url("/users")
