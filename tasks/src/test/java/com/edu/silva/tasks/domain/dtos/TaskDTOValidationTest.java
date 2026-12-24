@@ -36,7 +36,7 @@ class TaskDTOValidationTest {
     }
 
     private UpdateTaskDTO updateTask(String details, List<Integer> days, Integer dayOfMonth, Integer goal) {
-        return new UpdateTaskDTO(null, details, null, null, null, null, null, null,
+        return new UpdateTaskDTO(null, details, null, null, null, null, null, null, null,
                 null, null, null, null, days, dayOfMonth, goal);
     }
 

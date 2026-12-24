@@ -79,7 +79,9 @@ public class TaskServiceImpl implements TaskService {
     @Override
     @Transactional
     public Page<@NonNull TaskResponseDTO> findAll(int page, int size, LocalDate start, LocalDate end, UUID projectId, UUID stageId) {
-        Pageable pageable = PageRequest.of(page, size);
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(200, Math.max(1, size));
+        Pageable pageable = PageRequest.of(safePage, safeSize);
         // start/end chegam como dias de calendário do cliente, então não passam por conversão de fuso.
         LocalDate startDay = start == null ? RequestTimeZone.today() : start;
         LocalDate endDay = end == null ? startDay.plusDays(7) : end;
@@ -149,7 +151,9 @@ public class TaskServiceImpl implements TaskService {
             task.setType(TaskType.UNIQUE);
         }
         task.setStartDate(request.startDate() == null ? task.getStartDate() : request.startDate());
-        if (request.endDate() != null) {
+        if (Boolean.TRUE.equals(request.clearEndDate())) {
+            task.setEndDate(null);
+        } else if (request.endDate() != null) {
             task.setEndDate(request.endDate());
         }
         if (request.projectId() != null) {
@@ -375,7 +379,16 @@ public class TaskServiceImpl implements TaskService {
         }
 
         long skipped = Math.max(0, scheduledPast - completedPast);
-        long scheduled = scheduledPast + (lastScheduledDay.isBefore(currentWeekStart) ? 0 : goal);
+        long currentWeekScheduled = 0;
+        if (!lastScheduledDay.isBefore(currentWeekStart)) {
+            // A partial current week only asks for the days it actually had up to today.
+            LocalDate from = max(currentWeekStart, start);
+            LocalDate to = min(currentWeekStart.plusDays(6), lastScheduledDay);
+            if (!from.isAfter(to)) {
+                currentWeekScheduled = Math.min(goal, ChronoUnit.DAYS.between(from, to) + 1);
+            }
+        }
+        long scheduled = scheduledPast + currentWeekScheduled;
         return new DailyTaskStatisticsDTO(scheduled, completed, skipped, completedToday);
     }
 

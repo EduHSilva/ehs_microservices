@@ -20,6 +20,8 @@ public record UpdateTaskDTO(
         TaskType type,
         Date startDate,
         Date endDate,
+        /** Sends true to clear the end date (endDate null alone means "unchanged"). */
+        Boolean clearEndDate,
         TaskStatus status,
         LocalDate completionDate,
         TaskPriority priority,
