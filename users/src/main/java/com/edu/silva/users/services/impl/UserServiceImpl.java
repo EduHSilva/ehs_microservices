@@ -14,6 +14,7 @@ import com.edu.silva.users.domain.dtos.requests.ResetPasswordRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.UpdateUserRequestDTO;
 import com.edu.silva.users.domain.dtos.responses.LoginResponseDTO;
 import com.edu.silva.users.domain.dtos.responses.InternalUserProfileDTO;
+import com.edu.silva.users.domain.dtos.responses.InternalUserSessionDTO;
 import com.edu.silva.users.domain.dtos.responses.UserResponseDTO;
 import com.edu.silva.users.domain.dtos.responses.UserStatsResponseDTO;
 import com.edu.silva.users.domain.entities.Company;
@@ -355,6 +356,14 @@ public class UserServiceImpl implements UserService {
                 .stream()
                 .map(InternalUserProfileDTO::from)
                 .toList();
+    }
+
+    @Override
+    public Optional<InternalUserSessionDTO> findInternalSession(UUID id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return repository.findById(id).map(InternalUserSessionDTO::from);
     }
 
     @Override

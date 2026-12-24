@@ -11,6 +11,7 @@ import com.edu.silva.users.domain.dtos.requests.ResetPasswordRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.UpdateUserRequestDTO;
 import com.edu.silva.users.domain.dtos.responses.LoginResponseDTO;
 import com.edu.silva.users.domain.dtos.responses.InternalUserProfileDTO;
+import com.edu.silva.users.domain.dtos.responses.InternalUserSessionDTO;
 import com.edu.silva.users.domain.dtos.responses.UserResponseDTO;
 import com.edu.silva.users.domain.dtos.responses.UserStatsResponseDTO;
 import com.edu.silva.users.domain.enums.UserRole;
@@ -43,6 +44,8 @@ public interface UserService {
     Optional<InternalUserProfileDTO> findInternalProfileByEmail(String email);
 
     List<InternalUserProfileDTO> findInternalProfilesByRole(UserRole role);
+
+    Optional<InternalUserSessionDTO> findInternalSession(UUID id);
 
     UserResponseDTO update(UUID id, UpdateUserRequestDTO request);
 

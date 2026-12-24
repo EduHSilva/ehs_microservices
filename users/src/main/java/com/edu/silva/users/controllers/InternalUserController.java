@@ -2,6 +2,7 @@ package com.edu.silva.users.controllers;
 
 import com.edu.silva.common.DefaultResponse;
 import com.edu.silva.users.domain.dtos.responses.InternalUserProfileDTO;
+import com.edu.silva.users.domain.dtos.responses.InternalUserSessionDTO;
 import com.edu.silva.users.domain.enums.UserRole;
 import com.edu.silva.users.services.UserService;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -10,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -58,6 +60,16 @@ public class InternalUserController {
         requireInternalToken(token);
         return ResponseEntity.ok(new DefaultResponse<>(
                 "Profiles successfully retrieved", service.findInternalProfilesByRole(role)));
+    }
+
+    @GetMapping("/sessions/{id}")
+    public ResponseEntity<@NonNull DefaultResponse<InternalUserSessionDTO>> session(
+            @PathVariable UUID id,
+            @RequestHeader(INTERNAL_TOKEN_HEADER) String token) {
+        requireInternalToken(token);
+        return service.findInternalSession(id)
+                .map(session -> ResponseEntity.ok(new DefaultResponse<>("Session successfully retrieved", session)))
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @GetMapping("/profiles/by-email")

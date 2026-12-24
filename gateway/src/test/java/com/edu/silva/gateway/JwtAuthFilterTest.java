@@ -18,16 +18,23 @@ import reactor.core.publisher.Mono;
 
 import java.net.URI;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.cloud.gateway.support.ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR;
 
 @ExtendWith(MockitoExtension.class)
 class JwtAuthFilterTest {
+
+    private static final String USER_ID = "11111111-1111-1111-1111-111111111111";
 
     @Mock
     private JwtUtil jwtUtil;
@@ -35,12 +42,18 @@ class JwtAuthFilterTest {
     private DecodedJWT jwt;
     @Mock
     private Claim rolesClaim;
+    @Mock
+    private Claim verClaim;
+    @Mock
+    private SessionValidator sessionValidator;
 
     private JwtAuthFilter filter;
 
     @BeforeEach
     void setUp() {
-        filter = new JwtAuthFilter(jwtUtil);
+        filter = new JwtAuthFilter(jwtUtil, sessionValidator);
+        lenient().when(sessionValidator.validate(any(), anyInt()))
+                .thenReturn(Mono.just(SessionValidationResult.VALID));
     }
 
     private MockServerWebExchange exchange(String path, String service, String authorization, String... extraHeaders) {
@@ -88,7 +101,7 @@ class JwtAuthFilterTest {
     @Test
     void shouldForbidWhenTokenWasIssuedForAnotherApp() {
         MockServerWebExchange exchange = exchange("/finances/expenses", "finances", "Bearer token");
-        stubToken("token", "user-id", List.of("FINANCES"), List.of("STUDY"));
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("STUDY"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -103,7 +116,7 @@ class JwtAuthFilterTest {
     @Test
     void shouldForbidWhenUserLacksRoleForTheApp() {
         MockServerWebExchange exchange = exchange("/finances/expenses", "finances", "Bearer token");
-        stubToken("token", "user-id", List.of("STUDY"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("STUDY"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -168,7 +181,7 @@ class JwtAuthFilterTest {
     @Test
     void shouldForbidTasksWhenTokenIsFromAnotherApp() {
         MockServerWebExchange exchange = exchange("/tasks", "tasks", "Bearer token");
-        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -185,7 +198,7 @@ class JwtAuthFilterTest {
         MockServerWebExchange exchange = exchange(
                 "/tasks", "tasks", "Bearer token",
                 "X-User-ID", "forged", "X-App-Scope", "ADMIN");
-        stubToken("token", "user-id", List.of("BUDGETS"), List.of("BUDGETS"));
+        stubToken("token", USER_ID, List.of("BUDGETS"), List.of("BUDGETS"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -194,7 +207,7 @@ class JwtAuthFilterTest {
         }).block();
 
         ServerHttpRequest forwarded = captured.get().getRequest();
-        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isEqualTo("user-id");
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isEqualTo(USER_ID);
         assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isEqualTo("BUDGETS");
         assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isEqualTo("BUDGETS");
     }
@@ -520,7 +533,7 @@ class JwtAuthFilterTest {
     @Test
     void shouldRequireFitnessAudienceAndRoleForFitnessStravaRoutes() {
         MockServerWebExchange exchange = exchange("/fitness/strava/status", "fitness", "Bearer token");
-        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -537,7 +550,7 @@ class JwtAuthFilterTest {
         MockServerWebExchange exchange = exchange(
                 "/fitness/strava/connect", "fitness", "Bearer token",
                 "X-User-ID", "forged");
-        stubToken("token", "user-id", List.of("HEALTH_USER"), List.of("FITNESS"));
+        stubToken("token", USER_ID, List.of("HEALTH_USER"), List.of("FITNESS"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -547,7 +560,7 @@ class JwtAuthFilterTest {
 
         assertThat(exchange.getResponse().getStatusCode()).isNull();
         assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID"))
-                .isEqualTo("user-id");
+                .isEqualTo(USER_ID);
         assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-Roles"))
                 .isEqualTo("HEALTH_USER");
     }
@@ -557,7 +570,7 @@ class JwtAuthFilterTest {
         MockServerWebExchange exchange = exchange(
                 "/fitness/workouts", "fitness", "Bearer token",
                 "X-App-Scope", "ADMIN", "X-User-ID", "forged");
-        stubToken("token", "user-id", List.of("HEALTH_USER"), List.of("FITNESS"));
+        stubToken("token", USER_ID, List.of("HEALTH_USER"), List.of("FITNESS"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -567,7 +580,7 @@ class JwtAuthFilterTest {
 
         ServerHttpRequest forwarded = captured.get().getRequest();
         assertThat(exchange.getResponse().getStatusCode()).isNull();
-        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isEqualTo("user-id");
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isEqualTo(USER_ID);
         assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isEqualTo("HEALTH_USER");
         assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isNull();
     }
@@ -576,7 +589,7 @@ class JwtAuthFilterTest {
     void shouldAllowAdminRoleForAnyAppScope() {
         MockServerWebExchange exchange = exchange(
                 "/finances/expenses", "finances", "Bearer token");
-        stubToken("token", "user-id", List.of("ADMIN"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("ADMIN"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -593,7 +606,7 @@ class JwtAuthFilterTest {
     void shouldForbidWhenAudienceIsNull() {
         MockServerWebExchange exchange = exchange(
                 "/finances/expenses", "finances", "Bearer token");
-        stubToken("token", "user-id", List.of("FINANCES"), null);
+        stubToken("token", USER_ID, List.of("FINANCES"), null);
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -608,7 +621,7 @@ class JwtAuthFilterTest {
     @Test
     void shouldAllowSharedTasksWithStudyScopeHeader() {
         MockServerWebExchange exchange = exchange("/tasks", "tasks", "Bearer token");
-        stubToken("token", "user-id", List.of("STUDY"), List.of("STUDY"));
+        stubToken("token", USER_ID, List.of("STUDY"), List.of("STUDY"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -619,14 +632,14 @@ class JwtAuthFilterTest {
         ServerHttpRequest forwarded = captured.get().getRequest();
         assertThat(exchange.getResponse().getStatusCode()).isNull();
         assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isEqualTo("STUDY");
-        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isEqualTo("user-id");
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isEqualTo(USER_ID);
     }
 
     @Test
     void shouldAllowAssistantWithFinancesTokenAndSetScopeHeader() {
         MockServerWebExchange exchange = exchange(
                 "/assistant/chat", "assistant", "Bearer token");
-        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -644,7 +657,7 @@ class JwtAuthFilterTest {
     void shouldForbidAssistantWithNonFinancesToken() {
         MockServerWebExchange exchange = exchange(
                 "/assistant/chat", "assistant", "Bearer token");
-        stubToken("token", "user-id", List.of("STUDY"), List.of("STUDY"));
+        stubToken("token", USER_ID, List.of("STUDY"), List.of("STUDY"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -660,7 +673,7 @@ class JwtAuthFilterTest {
     void shouldForbidNotificationsAdminWithoutAdminRole() {
         MockServerWebExchange exchange = exchange(
                 "/notifications/admin/logs", "notifications", "Bearer token");
-        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -676,7 +689,7 @@ class JwtAuthFilterTest {
     void shouldAllowNotificationsAdminWithAdminRole() {
         MockServerWebExchange exchange = exchange(
                 "/notifications/admin/logs", "notifications", "Bearer token");
-        stubToken("token", "user-id", List.of("ADMIN"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("ADMIN"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -686,14 +699,14 @@ class JwtAuthFilterTest {
 
         assertThat(exchange.getResponse().getStatusCode()).isNull();
         assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID"))
-                .isEqualTo("user-id");
+                .isEqualTo(USER_ID);
     }
 
     @Test
     void shouldDetectNotificationsRouteByRouteId() {
         MockServerWebExchange exchange = exchangeWithRouteId(
                 "/reports/admin/logs", "reports", "notifications", "Bearer token");
-        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -708,7 +721,7 @@ class JwtAuthFilterTest {
     @Test
     void shouldAllowServiceRootPathWithValidToken() {
         MockServerWebExchange exchange = exchange("/finances", "finances", "Bearer token");
-        stubToken("token", "user-id", List.of("FINANCES"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -718,7 +731,7 @@ class JwtAuthFilterTest {
 
         assertThat(exchange.getResponse().getStatusCode()).isNull();
         assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID"))
-                .isEqualTo("user-id");
+                .isEqualTo(USER_ID);
     }
 
     @Test
@@ -748,5 +761,96 @@ class JwtAuthFilterTest {
 
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldReturnUnauthorizedWhenSessionWasRevoked() {
+        MockServerWebExchange exchange = exchange(
+                "/finances/expenses", "finances", "Bearer token");
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
+        when(sessionValidator.validate(any(), anyInt()))
+                .thenReturn(Mono.just(SessionValidationResult.REVOKED));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldReturnServiceUnavailableWhenSessionCheckIsUnavailable() {
+        MockServerWebExchange exchange = exchange(
+                "/finances/expenses", "finances", "Bearer token");
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
+        when(sessionValidator.validate(any(), anyInt()))
+                .thenReturn(Mono.just(SessionValidationResult.UNAVAILABLE));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldValidateTokenVersionFromClaim() {
+        MockServerWebExchange exchange = exchange(
+                "/finances/expenses", "finances", "Bearer token");
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
+        lenient().when(jwt.getClaim("ver")).thenReturn(verClaim);
+        when(verClaim.asInt()).thenReturn(3);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+        verify(sessionValidator).validate(UUID.fromString(USER_ID), 3);
+    }
+
+    @Test
+    void shouldReturnUnauthorizedWhenSubjectIsNotUuid() {
+        MockServerWebExchange exchange = exchange(
+                "/finances/expenses", "finances", "Bearer token");
+        stubToken("token", "not-a-uuid", List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(captured.get()).isNull();
+        verify(sessionValidator, never()).validate(any(), anyInt());
+    }
+
+    @Test
+    void shouldNotConsultSessionValidatorForUsersService() {
+        MockServerWebExchange exchange = exchange(
+                "/users/auth/me", "users", "Bearer token");
+        stubToken("token", USER_ID, List.of("BUDGETS"), List.of("BUDGETS"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-ID"))
+                .isEqualTo(USER_ID);
+        verify(sessionValidator, never()).validate(any(), anyInt());
     }
 }

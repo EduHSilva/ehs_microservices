@@ -14,10 +14,10 @@
   - `WAITING_CONFIRMATION → OK` pela confirmação; `OK ⇄ BLOCKED` só por ADMIN;
     `→ DELETED` só por exclusão administrativa (soft delete) e não há retorno.
   - Bloquear incrementa `tokenVersion`. No próprio `users`, a validação de status/`ver`
-    invalida imediatamente seus endpoints (inclusive `/auth/me`); o gateway e os serviços
-    de produto **não** consultam `tokenVersion`/status, então um JWT já emitido para eles
-    continua aceito até expirar (`API_SECURITY_TOKEN_TTL_HOURS`, padrão 168 h) —
-    limitação conhecida registrada no `TODO.md`.
+    invalida imediatamente seus endpoints (inclusive `/auth/me`); o gateway valida
+    status/`tokenVersion` no `users` com cache curto (`API_SECURITY_SESSION_CACHE_TTL_SECONDS`,
+    padrão 30 s) para as demais rotas, então a revogação vale em até esse intervalo
+    (com `users` indisponível o gateway responde 503 — falha fechada).
 - O login exige o campo `app` (`ADMIN`, `BUDGETS`, `FINANCES`, `STUDY`, `FITNESS`) e
   aceita `role`. Quando o app tem mais de uma role e o cliente não informa, vale a role
   de auto-cadastro (`AppScope.signupRoles()`; `FITNESS` → `HEALTH_USER`). Se a conta
@@ -48,10 +48,11 @@
   `BLOCKED`/`DELETED` nunca são recriadas.
 - `tokenVersion` (`ver` no JWT) é incrementado ao trocar senha, alterar roles,
   bloquear, confirmar acesso a app e "sair de todas as sessões".
-- O `ver`/status é validado pelo `users` nos próprios endpoints; o gateway não consulta
-  esse estado. Assim, bloqueio, troca de senha, mudança de roles ou logout-all têm efeito
-  imediato nas rotas do `users`, mas tokens de produto já emitidos continuam aceitos até
-  expirar (padrão 168 h) — ver §1 e `TODO.md`.
+- O `ver`/status é validado pelo `users` nos próprios endpoints e pelo gateway (via
+  `GET /internal/sessions/{id}`, com cache curto e falha fechada) nas demais rotas;
+  bloqueio, troca de senha, mudança de roles ou logout-all invalidam os tokens em até
+  `API_SECURITY_SESSION_CACHE_TTL_SECONDS` (padrão 30 s), sem esperar a expiração do JWT
+  (padrão 168 h). Tokens com `ver` mais novo que o cache forçam nova consulta.
 - Segurança dos dados: o e-mail é normalizado (trim + lowercase) e único; senhas nunca
   aparecem em DTOs/logs.
 
