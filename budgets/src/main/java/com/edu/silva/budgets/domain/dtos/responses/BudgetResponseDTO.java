@@ -32,6 +32,7 @@ public class BudgetResponseDTO {
     private String clientName;
     private String client;
     private UUID approvalToken;
+    private Instant approvalTokenExpiresAt;
     private List<ItemDTO> items = new ArrayList<>();
     private double total;
     private String paymentUrl;
@@ -49,6 +50,7 @@ public class BudgetResponseDTO {
         this.validate = budget.getValidate();
         this.createdDate = budget.getCreatedDate();
         this.approvalToken = budget.getApprovalToken();
+        this.approvalTokenExpiresAt = budget.getApprovalTokenExpiresAt();
         this.paymentUrl = budget.getPaymentUrl();
         this.paymentStatus = budget.getPaymentStatus() == null
                 ? PaymentStatus.NONE : budget.getPaymentStatus();

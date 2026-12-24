@@ -82,6 +82,16 @@ public class BudgetController {
         );
     }
 
+    @PostMapping("/budgets/{id}/approval-token/regenerate")
+    public ResponseEntity<@NonNull DefaultResponse<BudgetResponseDTO>> regenerateApprovalToken(
+            @PathVariable UUID id
+    ) {
+        BudgetResponseDTO dto = service.regenerateApprovalToken(id);
+        return ResponseEntity.ok(
+                new DefaultResponse<>("Approval token successfully regenerated", dto, BASE_URL, id)
+        );
+    }
+
     @PutMapping("/budgets/{id}")
     public ResponseEntity<@NonNull DefaultResponse<BudgetResponseDTO>> update(
             @PathVariable UUID id,

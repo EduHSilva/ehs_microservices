@@ -233,6 +233,39 @@ class BudgetControllerTest {
     }
 
     @Test
+    void shouldRegenerateApprovalToken() {
+        UUID id = UUID.randomUUID();
+        BudgetResponseDTO dto = budgetDto(id, BudgetStatus.WAITING);
+        dto.setApprovalTokenExpiresAt(java.time.Instant.parse("2026-12-30T12:00:00Z"));
+        when(service.regenerateApprovalToken(id)).thenReturn(dto);
+
+        client.post()
+                .uri("/budgets/" + id + "/approval-token/regenerate")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Approval token successfully regenerated")
+                .jsonPath("$.data.id").isEqualTo(id.toString())
+                .jsonPath("$.data.approvalTokenExpiresAt").isEqualTo("2026-12-30T12:00:00Z");
+
+        verify(service).regenerateApprovalToken(id);
+    }
+
+    @Test
+    void shouldReturnGoneWhenPublicLinkIsExpired() {
+        UUID token = UUID.randomUUID();
+        when(service.findByApprovalToken(token))
+                .thenThrow(new CustomExceptions.GoneException("Link público expirado"));
+
+        client.get()
+                .uri("/budgets/public/" + token)
+                .exchange()
+                .expectStatus().isEqualTo(410)
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Link público expirado");
+    }
+
+    @Test
     void shouldUpdateBudget() {
         UUID id = UUID.randomUUID();
         UpdateBudgetRequestDTO request = new UpdateBudgetRequestDTO(

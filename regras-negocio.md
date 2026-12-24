@@ -148,7 +148,12 @@
   injetado pelo gateway (saúde, Swagger e docs são públicas). Exceção: `/budgets/public/**`
   no serviço — caminho externo `/budgets/budgets/public/**` no gateway — (leitura e decisão
   do orçamento) é autenticada pelo token da URL, não pelo usuário: não aplica o filtro de
-  tenant e o gateway libera o caminho sem JWT. O callback `/internal/budgets/payment-status`
+  tenant e o gateway libera o caminho sem JWT. O link expira em `approvalTokenExpiresAt`
+  (`validate` dias a partir da geração/regeneração; fallback `BUDGETS_PUBLIC_LINK_TTL_DAYS`,
+  padrão 30); link expirado → **410**. O dono pode rotacionar o token pelo endpoint privado
+  `POST /budgets/{id}/approval-token/regenerate`, invalidando o link anterior. As rotas
+  públicas têm rate limit por IP (`BUDGETS_PUBLIC_RATE_LIMIT_PER_MINUTE`, padrão 60/min;
+  excedente → **429**). O callback `/internal/budgets/payment-status`
   dispensa `X-User-ID` mas exige `X-Internal-Token` (o gateway bloqueia `/internal/**`). Os demais serviços de produto aplicam o
   mesmo requisito por filtro próprio. Em todos, a porta do serviço não pode ser publicada
   no host (só via gateway).

@@ -37,15 +37,18 @@ public class SecurityConfiguration {
 
     private final GatewayAuthenticationFilter gatewayAuthenticationFilter;
     private final InternalTokenFilter internalTokenFilter;
+    private final PublicBudgetRateLimitFilter publicBudgetRateLimitFilter;
     private final ObjectMapper objectMapper;
 
     public SecurityConfiguration(
             GatewayAuthenticationFilter gatewayAuthenticationFilter,
             InternalTokenFilter internalTokenFilter,
+            PublicBudgetRateLimitFilter publicBudgetRateLimitFilter,
             ObjectMapper objectMapper
     ) {
         this.gatewayAuthenticationFilter = gatewayAuthenticationFilter;
         this.internalTokenFilter = internalTokenFilter;
+        this.publicBudgetRateLimitFilter = publicBudgetRateLimitFilter;
         this.objectMapper = objectMapper;
     }
 
@@ -64,6 +67,7 @@ public class SecurityConfiguration {
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint((request, response, authException) ->
                                 writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "Não autenticado")))
+                .addFilterBefore(publicBudgetRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(internalTokenFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(gatewayAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();

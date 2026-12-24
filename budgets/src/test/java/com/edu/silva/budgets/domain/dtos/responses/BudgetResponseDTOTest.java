@@ -36,6 +36,8 @@ class BudgetResponseDTOTest {
         budget.setValidate(1);
         budget.setClient(client);
         Instant paidAt = Instant.parse("2026-01-10T12:00:00Z");
+        Instant approvalExpiresAt = Instant.parse("2026-01-15T12:00:00Z");
+        budget.setApprovalTokenExpiresAt(approvalExpiresAt);
         budget.setPaymentStatus(PaymentStatus.PAID);
         budget.setPaymentUrl("https://checkout.stripe.com/c/pay/plink_123");
         budget.setPaymentLinkId("plink_123");
@@ -57,6 +59,7 @@ class BudgetResponseDTOTest {
         assertThat(dto.getPaymentUrl()).isEqualTo("https://checkout.stripe.com/c/pay/plink_123");
         assertThat(dto.getPaymentLinkId()).isEqualTo("plink_123");
         assertThat(dto.getPaidAt()).isEqualTo(paidAt);
+        assertThat(dto.getApprovalTokenExpiresAt()).isEqualTo(approvalExpiresAt);
     }
 
     @Test

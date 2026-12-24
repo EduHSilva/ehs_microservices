@@ -109,6 +109,16 @@ class GlobalExceptionsHandlerTest {
     }
 
     @Test
+    void shouldHandleGoneAsGone() {
+        ResponseEntity<DefaultResponse<Void>> response =
+                handler.handleGone(new CustomExceptions.GoneException("Link público expirado"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.GONE);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getMessage()).isEqualTo("Link público expirado");
+    }
+
+    @Test
     void shouldHandlePaymentIntegrationStatus() {
         ResponseEntity<DefaultResponse<Void>> serviceUnavailable =
                 handler.handlePaymentIntegration(
