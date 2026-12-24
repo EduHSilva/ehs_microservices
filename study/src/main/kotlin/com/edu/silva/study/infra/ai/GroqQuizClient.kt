@@ -12,10 +12,10 @@ import org.springframework.web.client.RestClientResponseException
 
 @Component
 class GroqQuizClient(
-    @Value("\${assistant.groq.api-key:}") private val apiKey: String,
-    @Value("\${assistant.groq.base-url:https://api.groq.com/openai/v1}") private val baseUrl: String,
-    @Value("\${assistant.groq.model:openai/gpt-oss-120b}") private val model: String,
-    @Value("\${assistant.groq.fallback-model:openai/gpt-oss-20b}") private val fallbackModel: String,
+    @param:Value("\${assistant.groq.api-key:}") private val apiKey: String,
+    @param:Value("\${assistant.groq.base-url:https://api.groq.com/openai/v1}") private val baseUrl: String,
+    @param:Value("\${assistant.groq.model:openai/gpt-oss-120b}") private val model: String,
+    @param:Value("\${assistant.groq.fallback-model:openai/gpt-oss-20b}") private val fallbackModel: String,
     private val mapper: ObjectMapper
 ) {
     private val client = RestClient.builder()

@@ -21,7 +21,7 @@ import java.util.UUID
  */
 @Component
 class TasksClient(
-    @Value("\${tasks.service.url:http://localhost:8686}") tasksServiceUrl: String
+    @param:Value("\${tasks.service.url:http://localhost:8686}") tasksServiceUrl: String
 ) {
     private val client = RestClient.builder()
         .baseUrl(tasksServiceUrl)

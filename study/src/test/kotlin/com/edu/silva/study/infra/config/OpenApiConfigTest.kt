@@ -13,11 +13,12 @@ class OpenApiConfigTest {
         assertThat(openApi).isNotNull()
         assertThat(openApi!!.info.title).isEqualTo("Study API")
         assertThat(openApi.info.version).isEqualTo("1.0.0")
-        assertThat(openApi.info.description).isEqualTo("API responsible for study management")
+        assertThat(openApi.info.description)
+            .isEqualTo("API responsible for notes, projects, focus sessions, SRS flashcards, ABNT review and exam simulations")
 
         assertThat(openApi.servers).hasSize(1)
         assertThat(openApi.servers[0].url).isEqualTo("/study")
-        assertThat(openApi.servers[0].description).isEqualTo("study")
+        assertThat(openApi.servers[0].description).isEqualTo("Gateway")
 
         assertThat(openApi.components).isNotNull()
         val scheme = openApi.components.securitySchemes["bearerAuth"]

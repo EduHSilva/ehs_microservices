@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component
 
 @Component
 class FlashcardAudioValidator(
-    @Value("\${study.flashcard-audio.max-size-bytes:52428800}")
+    @param:Value("\${study.flashcard-audio.max-size-bytes:52428800}")
     private val maxSizeBytes: Long = DEFAULT_MAX_SIZE_BYTES
 ) {
 

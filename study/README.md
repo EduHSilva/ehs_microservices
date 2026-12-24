@@ -66,7 +66,7 @@ O áudio é referenciado por metadados de um arquivo já existente no Google Dri
 ### Revisão ABNT e extração de documentos
 
 - `POST /study/review/analyze` — multipart com `file` obrigatório (PDF, DOCX, TXT/MD; `.doc` legado rejeitado; limite 20 MB no serviço).
-- `POST /study/review/analyze-url` — JSON `{ "url": "..." }`; aceita apenas `http/https`, até 3 redirecionamentos, normaliza Google Docs para export DOCX, bloqueia SSRF (localhost, `.local`, loopback/private/link-local/site-local/multicast, `0/8`, CGNAT `100.64-127`, ULA `fc00::/7`), valida content-type (PDF/Word/DOCX/HTML/texto) e remove HTML; timeouts de conexão 10s/requisição 30s.
+- `POST /study/review/analyze-url` — JSON `{ "url": "..." }`; aceita apenas `http/https`, até 3 redirecionamentos, normaliza Google Docs para export DOCX, bloqueia SSRF (localhost, `.local`, loopback/private/link-local/site-local/multicast, `0/8`, CGNAT `100.64-127`, ULA `fc00::/7`, IPv4 mapeado em IPv6), valida content-type (PDF/Word/DOCX/HTML/texto) e remove HTML; timeouts de conexão 10s/requisição 30s. A conexão usa diretamente o IP resolvido e validado (host pinning), sem nova resolução DNS; em HTTPS o SNI e a validação de hostname continuam usando o domínio original.
 - `AbntAnalyzer` faz 13 verificações determinísticas (título 5..200 caracteres, presença de INTRODUÇÃO, OBJETIVO, CONCLUSÃO/CONSIDERAÇÕES FINAIS, RESUMO, REFERÊNCIAS, citações com ano, referências com ano, ordem alfabética, seções numeradas, parágrafos, primeira pessoa até 5 ocorrências, mínimo de 200 palavras) e devolve título, arquivo, contagens, trecho (900 caracteres), checks com status/dica, referências (até 40, valida ano e tamanho ≥ 25) e sugestões. Não persiste o documento nem faz detecção de plágio.
 
 ### Simulado com IA
@@ -76,7 +76,7 @@ O áudio é referenciado por metadados de um arquivo já existente no Google Dri
 
 ## Limitações conhecidas
 
-- DNS rebinding no extrator de URL (validação de IP e conexão em momentos diferentes) e ausência de rate limit nos endpoints de revisão/simulado.
+- Ausência de rate limit nos endpoints de revisão/simulado.
 - Simulado sem histórico/tentativas persistidas; `Focus` sem delete.
 - Áudio dos flashcards guarda apenas metadados de referência ao Drive: não há upload, storage nem proxy de bytes no backend (o player busca o arquivo direto no Drive do usuário).
 - Sem `GROQ_API_KEY`, o simulado responde erro amigável.
@@ -87,4 +87,4 @@ O áudio é referenciado por metadados de um arquivo já existente no Google Dri
 mvn -pl study -am test
 ```
 
-Testes cobrem SRS, dashboard/progresso, controllers e extração/ABNT; parte dos testes ainda sobe o contexto completo do Spring.
+Testes cobrem SRS, dashboard/progresso, controllers (standalone), extração/ABNT e slices JPA para persistência/LGPD; apenas o smoke test de contexto sobe a aplicação completa.
