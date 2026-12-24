@@ -188,6 +188,8 @@ services:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_API_BASE: ${STRIPE_API_BASE:-}
+      PAYMENTS_LINK_TTL_DAYS: ${PAYMENTS_LINK_TTL_DAYS:-7}
+      PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS: ${PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS:-300000}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8282/actuator/health"]
       interval: 20s

@@ -30,6 +30,8 @@ public class PaymentService {
     private static final String PRODUCT_DESCRIPTION = "Pagamento de orçamento";
     private static final String EVENT_COMPLETED = "checkout.session.completed";
     private static final String EVENT_ASYNC_SUCCEEDED = "checkout.session.async_payment_succeeded";
+    private static final String EVENT_ASYNC_FAILED = "checkout.session.async_payment_failed";
+    private static final String EVENT_EXPIRED = "checkout.session.expired";
 
     private final PaymentLinkRepository paymentLinkRepository;
     private final PaymentWebhookEventRepository webhookEventRepository;
@@ -115,11 +117,8 @@ public class PaymentService {
             return;
         }
 
-        boolean isPaidEvent = EVENT_ASYNC_SUCCEEDED.equals(event.eventType())
-                || (EVENT_COMPLETED.equals(event.eventType())
-                && "paid".equalsIgnoreCase(event.paymentStatus()));
-
-        if (!isPaidEvent || event.stripePaymentLinkId() == null
+        String targetStatus = resolveTargetStatus(event);
+        if (targetStatus == null || event.stripePaymentLinkId() == null
                 || event.stripePaymentLinkId().isBlank()) {
             recordProcessed(event);
             return;
@@ -132,11 +131,53 @@ public class PaymentService {
         }
 
         PaymentLink link = optionalLink.get();
-        if (!amountMatches(link, event) || !currencyMatches(link, event)) {
-            recordProcessed(event);
-            return;
+        if (PaymentLinkStatus.PAID.name().equals(targetStatus)) {
+            handlePaidEvent(event, link);
+        } else {
+            handleClosedEvent(link, PaymentLinkStatus.valueOf(targetStatus));
         }
 
+        recordProcessed(event);
+    }
+
+    public int expireActiveLinksBefore(Instant cutoff) {
+        if (cutoff == null) {
+            throw new PaymentExceptions.BadRequestException("cutoff é obrigatório");
+        }
+        List<PaymentLink> staleLinks = paymentLinkRepository
+                .findByStatusAndCreatedDateBefore(PaymentLinkStatus.ACTIVE, cutoff);
+        int expired = 0;
+        for (PaymentLink link : staleLinks) {
+            try {
+                if (expireSingleLink(link)) {
+                    expired++;
+                }
+            } catch (RuntimeException ignored) {
+                // Mantém o link ACTIVE para nova tentativa no próximo ciclo.
+            }
+        }
+        return expired;
+    }
+
+    private String resolveTargetStatus(StripeWebhookEvent event) {
+        if (EVENT_ASYNC_SUCCEEDED.equals(event.eventType())
+                || (EVENT_COMPLETED.equals(event.eventType())
+                && "paid".equalsIgnoreCase(event.paymentStatus()))) {
+            return PaymentLinkStatus.PAID.name();
+        }
+        if (EVENT_EXPIRED.equals(event.eventType())) {
+            return PaymentLinkStatus.EXPIRED.name();
+        }
+        if (EVENT_ASYNC_FAILED.equals(event.eventType())) {
+            return PaymentLinkStatus.CANCELED.name();
+        }
+        return null;
+    }
+
+    private void handlePaidEvent(StripeWebhookEvent event, PaymentLink link) {
+        if (!amountMatches(link, event) || !currencyMatches(link, event)) {
+            return;
+        }
         if (link.getStatus() != PaymentLinkStatus.PAID) {
             link.setStatus(PaymentLinkStatus.PAID);
             if (link.getPaidAt() == null) {
@@ -144,15 +185,43 @@ public class PaymentService {
             }
             paymentLinkRepository.saveAndFlush(link);
         }
-
         budgetsClient.notifyPaymentStatus(new BudgetPaymentCallbackRequest(
                 link.getBudgetId(),
                 link.getStripePaymentLinkId(),
-                "PAID",
+                PaymentLinkStatus.PAID.name(),
                 link.getPaidAt().toString()
         ));
+    }
 
-        recordProcessed(event);
+    private void handleClosedEvent(PaymentLink link, PaymentLinkStatus newStatus) {
+        if (link.getStatus() != PaymentLinkStatus.ACTIVE) {
+            return;
+        }
+        budgetsClient.notifyPaymentStatus(new BudgetPaymentCallbackRequest(
+                link.getBudgetId(),
+                link.getStripePaymentLinkId(),
+                newStatus.name(),
+                null
+        ));
+        link.setStatus(newStatus);
+        paymentLinkRepository.saveAndFlush(link);
+        deactivateBestEffort(link.getStripePaymentLinkId());
+    }
+
+    private boolean expireSingleLink(PaymentLink link) {
+        if (link.getStatus() != PaymentLinkStatus.ACTIVE) {
+            return false;
+        }
+        budgetsClient.notifyPaymentStatus(new BudgetPaymentCallbackRequest(
+                link.getBudgetId(),
+                link.getStripePaymentLinkId(),
+                PaymentLinkStatus.EXPIRED.name(),
+                null
+        ));
+        link.setStatus(PaymentLinkStatus.EXPIRED);
+        paymentLinkRepository.saveAndFlush(link);
+        deactivateBestEffort(link.getStripePaymentLinkId());
+        return true;
     }
 
     private boolean amountMatches(PaymentLink link, StripeWebhookEvent event) {

@@ -32,11 +32,12 @@ Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exi
 - `GET /internal/payment-links?budgetId=&userId=` — devolve o link mais recente do orçamento/usuário (com status atual) ou **404** se não houver.
 - `POST /webhooks/stripe` — webhook público (externo via gateway: `POST /payments/webhooks/stripe`). Recebe o corpo cru e o header `Stripe-Signature`.
   - Assinatura inválida/ausente → **400**; segredo não configurado → **503**; evento processado → **200** (`{"received":true}`).
-  - `checkout.session.completed` só marca o link como `PAID` quando `payment_status=paid`; `checkout.session.async_payment_succeeded` também marca `PAID`. Confere valor (`amount_total`) e moeda quando presentes; divergência não marca `PAID`.
-  - Link desconhecido ou tipo de evento não tratado é registrado como processado e responde **200**.
+  - `checkout.session.completed` só marca o link como `PAID` quando `payment_status=paid`; `checkout.session.async_payment_succeeded` também marca `PAID`. `checkout.session.expired` marca o link `ACTIVE` como `EXPIRED` e `checkout.session.async_payment_failed` marca como `CANCELED`. Confere valor (`amount_total`) e moeda quando presentes no evento de `PAID`; divergência não marca `PAID`.
+  - Link desconhecido ou tipo de evento não tratado é registrado como processado e responde **200**; eventos `EXPIRED`/`CANCELED` para links que não estão mais `ACTIVE` são ignorados (o status não é rebaixado).
   - Evento reproduzido (`event_id` já em `payment_webhook_events`) → **200 sem efeito**.
-  - Ao marcar `PAID`, chama o `budgets` (`POST /internal/budgets/payment-status`) com `{budgetId, paymentLinkId, paymentStatus:"PAID", paidAt}`. Se o callback falhar, o evento **não** é gravado como processado e a resposta é **500** para o Stripe reenviar; o retry reenvia o callback e só então grava o evento.
+  - Ao marcar `PAID`, `EXPIRED` ou `CANCELED`, chama o `budgets` (`POST /internal/budgets/payment-status`) com `{budgetId, paymentLinkId, paymentStatus, paidAt}` (`paidAt` só em `PAID`). Se o callback falhar, o evento **não** é gravado como processado e a resposta é **500** para o Stripe reenviar; o retry reenvia o callback e só então grava o evento. Em `EXPIRED`/`CANCELED` o link do Stripe também é desativado em best-effort.
   - Timeouts curtos (~5 s) nas chamadas ao Stripe/budgets.
+- Job agendado de expiração (`@Scheduled`): procura links `ACTIVE` criados há mais que `PAYMENTS_LINK_TTL_DAYS` (padrão 7 dias; `<= 0` desliga) a cada `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` (padrão 300000 = 5 min), notifica o `budgets` com `EXPIRED`, marca o link como `EXPIRED` e desativa o link no Stripe em best-effort. Se o callback falhar, o link permanece `ACTIVE` para nova tentativa no próximo ciclo; um link que falhar não impede os demais.
 
 ## Configuração
 
@@ -47,6 +48,8 @@ Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exi
 | `STRIPE_API_BASE` | `stripe.api-base` | Opcional; sobrescreve a base da API Stripe (testes/mock). Vazio = padrão do SDK. |
 | `INTERNAL_TOKEN` | `payments.internal-token` | Segredo compartilhado das rotas internas e do callback ao `budgets`. |
 | `BUDGETS_SERVICE_URL` | `payments.budgets-service-url` | Base do `budgets` (padrão `http://localhost:8383`). |
+| `PAYMENTS_LINK_TTL_DAYS` | `payments.link-ttl-days` | Validade em dias dos links `ACTIVE` antes do job marcá-los como `EXPIRED` (padrão 7; `<= 0` desliga). |
+| `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` | `payments.expiration-check-interval-ms` | Intervalo do job de expiração em milissegundos (padrão `300000` = 5 min). |
 | `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` | — | Conexão PostgreSQL (compose). |
 
 ## Segurança
@@ -59,8 +62,8 @@ Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exi
 
 ## Limitações conhecidas
 
-- Links `ACTIVE` antigos não expiram automaticamente; a desativação no Stripe ocorre apenas em best-effort quando um novo link é gerado para o mesmo orçamento.
-- Não há cobrança recorrente, assinaturas, estorno ou conciliação de repasses; o escopo é link de pagamento avulso em BRL.
+- A expiração é por tempo desde a criação do link (`PAYMENTS_LINK_TTL_DAYS`); não há cancelamento manual pelo usuário nem reativação do mesmo link no Stripe (ao gerar um novo, os anteriores `CANCELED`/`EXPIRED` são desativados em best-effort).
+- Não há cobrança recorrente, assinaturas, estorno ou conciliação de repasses; o escopo é link de pagamento avulso em BRL. Eventos `payment_intent.payment_failed` não são tratados (o `async_payment_failed` já cobre a falha assíncrona do checkout).
 - Em produção é necessário cadastrar a URL pública `https://<domínio>/payments/webhooks/stripe` no painel do Stripe e configurar as chaves live/segredo do webhook.
 
 ## Build e testes

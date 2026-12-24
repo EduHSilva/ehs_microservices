@@ -29,6 +29,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -547,6 +548,194 @@ class PaymentServiceTest {
                 .isInstanceOf(PaymentExceptions.InvalidWebhookSignatureException.class);
 
         verifyNoInteractions(paymentLinkRepository, webhookEventRepository, budgetsClient);
+    }
+
+    @Test
+    void shouldMarkExpiredAndNotifyBudgetsOnCheckoutExpired() {
+        PaymentLink link = existingLink(PaymentLinkStatus.ACTIVE);
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_1", "checkout.session.expired", "plink_existing",
+                "unpaid", 12345L, "brl", "expired");
+        stubEvent(event);
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        when(paymentLinkRepository.saveAndFlush(link)).thenReturn(link);
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        assertThat(link.getStatus()).isEqualTo(PaymentLinkStatus.EXPIRED);
+        assertThat(link.getPaidAt()).isNull();
+        ArgumentCaptor<BudgetPaymentCallbackRequest> callbackCaptor =
+                ArgumentCaptor.forClass(BudgetPaymentCallbackRequest.class);
+        verify(budgetsClient).notifyPaymentStatus(callbackCaptor.capture());
+        BudgetPaymentCallbackRequest callback = callbackCaptor.getValue();
+        assertThat(callback.budgetId()).isEqualTo(budgetId);
+        assertThat(callback.paymentLinkId()).isEqualTo("plink_existing");
+        assertThat(callback.paymentStatus()).isEqualTo("EXPIRED");
+        assertThat(callback.paidAt()).isNull();
+        verify(paymentLinkRepository).saveAndFlush(link);
+        verify(stripeGateway).deactivatePaymentLink("plink_existing");
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+    }
+
+    @Test
+    void shouldMarkCanceledAndNotifyBudgetsOnAsyncPaymentFailed() {
+        PaymentLink link = existingLink(PaymentLinkStatus.ACTIVE);
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_1", "checkout.session.async_payment_failed", "plink_existing",
+                "unpaid", 12345L, "brl", "complete");
+        stubEvent(event);
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        when(paymentLinkRepository.saveAndFlush(link)).thenReturn(link);
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        assertThat(link.getStatus()).isEqualTo(PaymentLinkStatus.CANCELED);
+        ArgumentCaptor<BudgetPaymentCallbackRequest> callbackCaptor =
+                ArgumentCaptor.forClass(BudgetPaymentCallbackRequest.class);
+        verify(budgetsClient).notifyPaymentStatus(callbackCaptor.capture());
+        assertThat(callbackCaptor.getValue().paymentStatus()).isEqualTo("CANCELED");
+        assertThat(callbackCaptor.getValue().paidAt()).isNull();
+        verify(paymentLinkRepository).saveAndFlush(link);
+        verify(stripeGateway).deactivatePaymentLink("plink_existing");
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+    }
+
+    @Test
+    void shouldIgnoreClosedEventsForNonActiveLink() {
+        PaymentLink link = existingLink(PaymentLinkStatus.PAID);
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_1", "checkout.session.expired", "plink_existing",
+                "unpaid", 12345L, "brl", "expired");
+        stubEvent(event);
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        assertThat(link.getStatus()).isEqualTo(PaymentLinkStatus.PAID);
+        verify(paymentLinkRepository, never()).saveAndFlush(any(PaymentLink.class));
+        verifyNoInteractions(budgetsClient);
+        verify(stripeGateway, never()).deactivatePaymentLink(any());
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+    }
+
+    @Test
+    void shouldKeepLinkActiveAndNotRecordClosedEventWhenCallbackFails() {
+        PaymentLink link = existingLink(PaymentLinkStatus.ACTIVE);
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_1", "checkout.session.expired", "plink_existing",
+                "unpaid", 12345L, "brl", "expired");
+        stubEvent(event);
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_existing"))
+                .thenReturn(Optional.of(link));
+        doThrow(new PaymentExceptions.BudgetCallbackException("HTTP 500"))
+                .when(budgetsClient).notifyPaymentStatus(any());
+
+        assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                .isInstanceOf(PaymentExceptions.BudgetCallbackException.class);
+
+        assertThat(link.getStatus()).isEqualTo(PaymentLinkStatus.ACTIVE);
+        verify(paymentLinkRepository, never()).saveAndFlush(any(PaymentLink.class));
+        verify(stripeGateway, never()).deactivatePaymentLink(any());
+        verify(webhookEventRepository, never()).saveAndFlush(any(PaymentWebhookEvent.class));
+    }
+
+    @Test
+    void shouldRecordAndIgnoreClosedEventForUnknownLink() {
+        StripeWebhookEvent event = new StripeWebhookEvent(
+                "evt_1", "checkout.session.async_payment_failed", "plink_unknown",
+                "unpaid", 12345L, "brl", "complete");
+        stubEvent(event);
+        when(webhookEventRepository.existsById("evt_1")).thenReturn(false);
+        when(paymentLinkRepository.findByStripePaymentLinkId("plink_unknown"))
+                .thenReturn(Optional.empty());
+        stubEventSave();
+
+        service.handleWebhook("payload", "sig");
+
+        verify(webhookEventRepository).saveAndFlush(any(PaymentWebhookEvent.class));
+        verifyNoInteractions(budgetsClient);
+        verify(stripeGateway, never()).deactivatePaymentLink(any());
+    }
+
+    @Test
+    void shouldExpireStaleActiveLinksNotifyingBudgetsAndDeactivating() {
+        PaymentLink stale = existingLink(PaymentLinkStatus.ACTIVE);
+        Instant cutoff = Instant.parse("2026-01-01T00:00:00Z");
+        when(paymentLinkRepository.findByStatusAndCreatedDateBefore(
+                PaymentLinkStatus.ACTIVE, cutoff)).thenReturn(List.of(stale));
+        when(paymentLinkRepository.saveAndFlush(stale)).thenReturn(stale);
+
+        int expired = service.expireActiveLinksBefore(cutoff);
+
+        assertThat(expired).isEqualTo(1);
+        assertThat(stale.getStatus()).isEqualTo(PaymentLinkStatus.EXPIRED);
+        ArgumentCaptor<BudgetPaymentCallbackRequest> callbackCaptor =
+                ArgumentCaptor.forClass(BudgetPaymentCallbackRequest.class);
+        verify(budgetsClient).notifyPaymentStatus(callbackCaptor.capture());
+        BudgetPaymentCallbackRequest callback = callbackCaptor.getValue();
+        assertThat(callback.budgetId()).isEqualTo(budgetId);
+        assertThat(callback.paymentLinkId()).isEqualTo("plink_existing");
+        assertThat(callback.paymentStatus()).isEqualTo("EXPIRED");
+        assertThat(callback.paidAt()).isNull();
+        verify(paymentLinkRepository).saveAndFlush(stale);
+        verify(stripeGateway).deactivatePaymentLink("plink_existing");
+    }
+
+    @Test
+    void shouldKeepStaleLinkActiveWhenCallbackFailsAndContinueWithNext() {
+        PaymentLink failing = existingLink(PaymentLinkStatus.ACTIVE);
+        failing.setStripePaymentLinkId("plink_failing");
+        PaymentLink next = existingLink(PaymentLinkStatus.ACTIVE);
+        next.setStripePaymentLinkId("plink_next");
+        Instant cutoff = Instant.parse("2026-01-01T00:00:00Z");
+        when(paymentLinkRepository.findByStatusAndCreatedDateBefore(
+                PaymentLinkStatus.ACTIVE, cutoff)).thenReturn(List.of(failing, next));
+        doThrow(new PaymentExceptions.BudgetCallbackException("HTTP 500"))
+                .when(budgetsClient).notifyPaymentStatus(
+                        argThat(r -> "plink_failing".equals(r.paymentLinkId())));
+        when(paymentLinkRepository.saveAndFlush(next)).thenReturn(next);
+
+        int expired = service.expireActiveLinksBefore(cutoff);
+
+        assertThat(expired).isEqualTo(1);
+        assertThat(failing.getStatus()).isEqualTo(PaymentLinkStatus.ACTIVE);
+        assertThat(next.getStatus()).isEqualTo(PaymentLinkStatus.EXPIRED);
+        verify(paymentLinkRepository, never()).saveAndFlush(failing);
+        verify(paymentLinkRepository).saveAndFlush(next);
+        verify(stripeGateway, never()).deactivatePaymentLink("plink_failing");
+        verify(stripeGateway).deactivatePaymentLink("plink_next");
+    }
+
+    @Test
+    void shouldSkipStaleLinksThatAreNotActiveAnymore() {
+        PaymentLink paid = existingLink(PaymentLinkStatus.PAID);
+        Instant cutoff = Instant.parse("2026-01-01T00:00:00Z");
+        when(paymentLinkRepository.findByStatusAndCreatedDateBefore(
+                PaymentLinkStatus.ACTIVE, cutoff)).thenReturn(List.of(paid));
+
+        int expired = service.expireActiveLinksBefore(cutoff);
+
+        assertThat(expired).isZero();
+        assertThat(paid.getStatus()).isEqualTo(PaymentLinkStatus.PAID);
+        verifyNoInteractions(budgetsClient, stripeGateway);
+        verify(paymentLinkRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void shouldRejectExpirationWithoutCutoff() {
+        assertThatThrownBy(() -> service.expireActiveLinksBefore(null))
+                .isInstanceOf(PaymentExceptions.BadRequestException.class);
+        verifyNoInteractions(paymentLinkRepository, budgetsClient, stripeGateway);
     }
 
 }

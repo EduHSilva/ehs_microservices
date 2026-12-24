@@ -95,4 +95,23 @@ class PaymentsPersistenceTest {
         assertThat(webhookEventRepository.existsById("evt_1")).isTrue();
         assertThat(webhookEventRepository.existsById("evt_missing")).isFalse();
     }
+
+    @Test
+    void shouldFindActiveLinksCreatedBeforeCutoff() {
+        UUID budgetId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        paymentLinkRepository.saveAndFlush(
+                link(budgetId, userId, "plink_active", PaymentLinkStatus.ACTIVE));
+        paymentLinkRepository.saveAndFlush(
+                link(budgetId, userId, "plink_paid", PaymentLinkStatus.PAID));
+
+        List<PaymentLink> beforeFuture = paymentLinkRepository.findByStatusAndCreatedDateBefore(
+                PaymentLinkStatus.ACTIVE, Instant.now().plusSeconds(60));
+        assertThat(beforeFuture)
+                .extracting(PaymentLink::getStripePaymentLinkId)
+                .containsExactly("plink_active");
+
+        assertThat(paymentLinkRepository.findByStatusAndCreatedDateBefore(
+                PaymentLinkStatus.ACTIVE, Instant.now().minusSeconds(3600))).isEmpty();
+    }
 }
