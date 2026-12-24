@@ -12,15 +12,19 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.util.Arrays;
+
 /**
- * Endpoint do widget. O gateway injeta {@code X-User-ID} e {@code X-App-Scope};
- * nesta fase o assistente só atende o app de finanças. O prefixo {@code /assistant}
- * do caminho público é removido pelo discovery locator do gateway.
+ * Endpoint do widget. O gateway injeta {@code X-User-ID}, {@code X-User-Roles}
+ * e {@code X-App-Scope}; nesta fase o assistente só atende usuários ADMIN do
+ * app de finanças. O prefixo {@code /assistant} do caminho público é removido
+ * pelo discovery locator do gateway.
  */
 @RestController
 public class ChatController {
 
     private static final String FINANCES_SCOPE = "FINANCES";
+    private static final String ADMIN_ROLE = "ADMIN";
 
     private final ChatService chatService;
     private final QuotaService quota;
@@ -33,9 +37,13 @@ public class ChatController {
     @PostMapping(path = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter chat(@Valid @RequestBody ChatRequest request,
                            @RequestHeader(value = "X-User-ID", required = false) String userId,
+                           @RequestHeader(value = "X-User-Roles", required = false) String roles,
                            @RequestHeader(value = "X-App-Scope", required = false) String appScope) {
         if (userId == null || userId.isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "X-User-ID is required");
+        }
+        if (!hasAdminRole(roles)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Assistant is only available for ADMIN users");
         }
         if (!FINANCES_SCOPE.equalsIgnoreCase(appScope)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Assistant is only available for FINANCES");
@@ -55,5 +63,14 @@ public class ChatController {
         SseEmitter emitter = new SseEmitter(ChatService.emitterTimeoutMs());
         chatService.stream(userId, request, emitter);
         return emitter;
+    }
+
+    private boolean hasAdminRole(String roles) {
+        if (roles == null || roles.isBlank()) {
+            return false;
+        }
+        return Arrays.stream(roles.split(","))
+                .map(String::trim)
+                .anyMatch(ADMIN_ROLE::equals);
     }
 }

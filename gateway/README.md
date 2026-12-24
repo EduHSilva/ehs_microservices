@@ -25,7 +25,7 @@ API gateway reativo (**Spring Cloud Gateway WebFlux**) e única porta de entrada
    - Serviços com `AppScope` (`budgets`, `finances`, `study`, `fitness`): exige `aud` igual ao app e role permitida (`AppScope.allows`, com `ADMIN` passando em todos). Caso contrário → **403**.
    - `users` é exceção intencional: o gateway exige apenas um JWT válido (sem restringir `aud`/role) porque o serviço é compartilhado por todos os produtos; a proteção administrativa fica no próprio `users` (`@OnlyAdmin`/`@PreAuthorize`, 403 para não-ADMIN).
    - `tasks` é compartilhado: aceita token de `BUDGETS` ou `STUDY` com a role correspondente e injeta `X-App-Scope` com o app do token; qualquer outro `aud`/role → **403**.
-   - `assistant` só aceita token `FINANCES` com role `FINANCES` (ou `ADMIN`) e injeta `X-App-Scope=FINANCES`.
+   - `assistant` só aceita token `FINANCES` de usuário com role `ADMIN` e injeta `X-App-Scope=FINANCES`.
    - `notifications`: as rotas `/admin/**` (externas `/notifications/admin/**`) exigem a role `ADMIN`; as demais seguem só o JWT válido.
    - `payments` não mapeia `AppScope` (intencional: o serviço é interno, chamado pelo `budgets` via `/internal/**`, e só recebe o webhook público do Stripe; não há endpoints de cliente direto).
 7. Injeta `X-User-ID` (subject), `X-User-Roles` (CSV) e `X-App-Scope` (quando aplicável), sobrescrevendo valores do cliente, e registra log de auditoria via `common.Logger`.

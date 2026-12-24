@@ -18,7 +18,7 @@ navegador / apps
       ├── users (8181)          autenticação, roles, empresas, funcionários/ajudantes/terceiros, perfis internos
       ├── budgets (8383)        clientes, orçamentos, kanban
       ├── finances (8989)       contas, transações, metas, cartões, compartilhamento
-      ├── assistant (8787)      chat SSE somente leitura do Finanças (piloto)
+      ├── assistant (8787)      chat SSE somente leitura do Finanças (somente ADMIN)
       ├── tasks (8686)          tarefas/lembretes compartilhados (Study + Orçamentos)
       ├── study (9191)          notas, projetos, foco, flashcards SRS, ABNT, simulado
       ├── notifications (8484)  consumo de fila e envio de e-mails
@@ -49,7 +49,7 @@ O `gateway` expõe cada serviço pelo prefixo do nome (`/users/**`, `/budgets/**
 | [`budgets`](budgets/README.md) | 8383 | `budgets` | Java | Clientes, orçamentos, itens, aprovação pública, kanban e cobrança por link de pagamento |
 | [`notifications`](notifications/README.md) | 8484 | `notifications` | Java | Consumo da fila de e-mail, templates i18n, SMTP e histórico |
 | [`finances`](finances/README.md) | 8989 | `finances` | Java | Contas PF/PJ, compartilhamento, transações, importação, recorrências, cartões, metas e projeções |
-| [`assistant`](assistant/README.md) | 8787 | — | Java | Chat SSE somente leitura do Finanças via Groq (piloto) |
+| [`assistant`](assistant/README.md) | 8787 | — | Java | Chat SSE somente leitura do Finanças via Groq (somente ADMIN) |
 | [`tasks`](tasks/README.md) | 8686 | `tasks` | Java | Tarefas e recorrências do Study e lembretes do Orçamentos |
 | [`study`](study/README.md) | 9191 | `study` | Kotlin | Notas, pastas, projetos, foco, flashcards SRS, revisão ABNT e simulado |
 | [`fitness`](fitness/README.md) | 9090 | `health` | Go (módulo `health`) | Treinos, dieta, agenda, planos e vínculo aluno/profissional |
@@ -136,7 +136,7 @@ A purga completa por titular é manual e documentada em [`scripts/purge-user/REA
 
 ## Autenticação e escopo
 
-Resumo: o login (`POST /users/auth/login`) recebe `app` (`ADMIN`, `BUDGETS`, `FINANCES`, `STUDY`, `FITNESS`) e `role` opcional; o JWT resultante carrega `sub`, `aud`, `roles`, `iss=auth` e `ver` (`tokenVersion`). O gateway valida assinatura/expiração/emissor e injeta `X-User-ID`, `X-User-Roles` e, para `tasks`/`assistant`, `X-App-Scope`; exige `aud` e role compatíveis nos serviços com `AppScope` (`budgets`, `finances`, `study`, `fitness`) — `users` é exceção (o próprio serviço valida roles/admin) e `tasks`/`assistant` seguem escopos próprios. Rotas `/internal/**` nunca são expostas pelo gateway; a única rota pública do `payments` é o webhook do Stripe (`/payments/webhooks/stripe`). No fluxo de pagamento, o `budgets` orquestra: chama o `payments` por rota interna autenticada por `X-Internal-Token`, e o `payments` devolve a atualização de status ao `budgets` pelo mesmo segredo. Detalhes e limitações (como a janela de revogação de JWT fora do `users`) estão em [`regras-negocio.md`](regras-negocio.md) e [`gateway/README.md`](gateway/README.md).
+Resumo: o login (`POST /users/auth/login`) recebe `app` (`ADMIN`, `BUDGETS`, `FINANCES`, `STUDY`, `FITNESS`) e `role` opcional; o JWT resultante carrega `sub`, `aud`, `roles`, `iss=auth` e `ver` (`tokenVersion`). O gateway valida assinatura/expiração/emissor e injeta `X-User-ID`, `X-User-Roles` e, para `tasks`/`assistant`, `X-App-Scope`; exige `aud` e role compatíveis nos serviços com `AppScope` (`budgets`, `finances`, `study`, `fitness`) — `users` é exceção (o próprio serviço valida roles/admin), `tasks` segue o escopo compartilhado e o `assistant` exige token `FINANCES` de usuário `ADMIN`. Rotas `/internal/**` nunca são expostas pelo gateway; a única rota pública do `payments` é o webhook do Stripe (`/payments/webhooks/stripe`). No fluxo de pagamento, o `budgets` orquestra: chama o `payments` por rota interna autenticada por `X-Internal-Token`, e o `payments` devolve a atualização de status ao `budgets` pelo mesmo segredo. Detalhes e limitações (como a janela de revogação de JWT fora do `users`) estão em [`regras-negocio.md`](regras-negocio.md) e [`gateway/README.md`](gateway/README.md).
 
 ## Documentação relacionada
 

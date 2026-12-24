@@ -37,7 +37,7 @@ class ChatControllerTest {
     void shouldRejectWithoutConsumingQuotaWhenAssistantIsNotConfigured() {
         when(chatService.configured()).thenReturn(false);
 
-        assertThatThrownBy(() -> controller.chat(request, "user-1", "FINANCES"))
+        assertThatThrownBy(() -> controller.chat(request, "user-1", "ADMIN", "FINANCES"))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
                         .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
@@ -49,7 +49,7 @@ class ChatControllerTest {
         when(chatService.configured()).thenReturn(true);
         when(quota.tryAcquire("user-1")).thenReturn(false);
 
-        assertThatThrownBy(() -> controller.chat(request, "user-1", "FINANCES"))
+        assertThatThrownBy(() -> controller.chat(request, "user-1", "ADMIN", "FINANCES"))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
                         .isEqualTo(HttpStatus.TOO_MANY_REQUESTS));

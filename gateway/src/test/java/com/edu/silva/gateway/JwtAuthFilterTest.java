@@ -636,10 +636,10 @@ class JwtAuthFilterTest {
     }
 
     @Test
-    void shouldAllowAssistantWithFinancesTokenAndSetScopeHeader() {
+    void shouldAllowAssistantWithAdminRoleAndFinancesToken() {
         MockServerWebExchange exchange = exchange(
                 "/assistant/chat", "assistant", "Bearer token");
-        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
+        stubToken("token", USER_ID, List.of("ADMIN"), List.of("FINANCES"));
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
 
         filter.filter(exchange, ex -> {
@@ -650,7 +650,39 @@ class JwtAuthFilterTest {
         ServerHttpRequest forwarded = captured.get().getRequest();
         assertThat(exchange.getResponse().getStatusCode()).isNull();
         assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isEqualTo("FINANCES");
-        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isEqualTo("FINANCES");
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isEqualTo("ADMIN");
+    }
+
+    @Test
+    void shouldForbidAssistantWithoutAdminRole() {
+        MockServerWebExchange exchange = exchange(
+                "/assistant/chat", "assistant", "Bearer token");
+        stubToken("token", USER_ID, List.of("FINANCES"), List.of("FINANCES"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
+    }
+
+    @Test
+    void shouldForbidAssistantWithAdminRoleButNonFinancesToken() {
+        MockServerWebExchange exchange = exchange(
+                "/assistant/chat", "assistant", "Bearer token");
+        stubToken("token", USER_ID, List.of("ADMIN"), List.of("ADMIN"));
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(captured.get()).isNull();
     }
 
     @Test
