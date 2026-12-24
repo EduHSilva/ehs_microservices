@@ -356,7 +356,7 @@ class StatementImportServiceImplTest {
         second.setId(UUID.randomUUID());
         second.setTransactionId(id);
         second.setEvent("APPROVED");
-        when(transactions.findById(id)).thenReturn(Optional.of(transaction));
+        when(transactions.findByIdIncludingDeleted(id)).thenReturn(Optional.of(transaction));
         when(auditRepository.findAllByTransactionIdAndUserIdOrderByCreatedAtAsc(id, owner))
                 .thenReturn(List.of(first, second));
 
@@ -377,7 +377,7 @@ class StatementImportServiceImplTest {
         UUID owner = UUID.randomUUID();
         Transaction transaction = importedTransaction(id, owner, "Mercado");
         transaction.setAccountId(null);
-        when(transactions.findById(id)).thenReturn(Optional.of(transaction));
+        when(transactions.findByIdIncludingDeleted(id)).thenReturn(Optional.of(transaction));
         when(auditRepository.findAllByTransactionIdAndUserIdOrderByCreatedAtAsc(id, owner))
                 .thenReturn(List.of());
 
@@ -390,13 +390,33 @@ class StatementImportServiceImplTest {
     @Test
     void auditRejectsMissingTransaction() {
         UUID id = UUID.randomUUID();
-        when(transactions.findById(id)).thenReturn(Optional.empty());
+        when(transactions.findByIdIncludingDeleted(id)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.audit(id))
                 .isInstanceOf(CustomExceptions.EntityNotFoundException.class)
                 .hasMessage("Transaction não encontrado: " + id);
 
         verifyNoInteractions(accountService, auditRepository);
+    }
+
+    @Test
+    void auditFindsDiscardedTransactionWithSoftDelete() {
+        UUID id = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        Transaction transaction = importedTransaction(id, owner, "Mercado");
+        transaction.setStatus(TransactionStatus.DELETED);
+        TransactionImportAudit discarded = new TransactionImportAudit();
+        discarded.setId(UUID.randomUUID());
+        discarded.setTransactionId(id);
+        discarded.setEvent("DISCARDED");
+        when(transactions.findByIdIncludingDeleted(id)).thenReturn(Optional.of(transaction));
+        when(auditRepository.findAllByTransactionIdAndUserIdOrderByCreatedAtAsc(id, owner))
+                .thenReturn(List.of(discarded));
+
+        List<TransactionImportAuditResponse> result = service.audit(id);
+
+        verify(accountService).requireAccess("ACC-1");
+        assertThat(result).extracting(TransactionImportAuditResponse::event).containsExactly("DISCARDED");
     }
 
     private Transaction importedTransaction(UUID id, UUID owner, String title) {

@@ -42,6 +42,9 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     @Query(value = "select * from transaction where user_id = :userId and account_id = :accountId and import_key = :key and status = 'DELETED' limit 1", nativeQuery = true)
     Optional<Transaction> findDeletedByImportKey(@Param("userId") UUID userId, @Param("accountId") String accountId,
                                                  @Param("key") String key);
+    // Consulta nativa ignora o @SQLRestriction para a auditoria enxergar lançamentos descartados.
+    @Query(value = "select * from transaction where id = :id", nativeQuery = true)
+    Optional<Transaction> findByIdIncludingDeleted(@Param("id") UUID id);
     @Query("select coalesce(sum(case when t.income = true then t.value else -t.value end), 0) from Transaction t where t.userId = :userId and t.accountId = :accountId and t.entryType in " + CASH_TYPES + " and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.OK and t.executionDate < :asOf")
     BigDecimal sumNetByAccountAndUser(@Param("accountId") String accountId, @Param("userId") UUID userId,
                                       @Param("asOf") Date asOf);
@@ -86,7 +89,9 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     List<Object[]> sumByClassification(@Param("userId") UUID userId, @Param("accountId") String accountId,
                                        @Param("classification") com.silva.edu.finances.domain.enums.CategoryClassification classification,
                                        @Param("asOf") Date asOf);
-    @Query("select t.income, coalesce(sum(t.value), 0), count(t.id) from Transaction t where t.userId = :userId and t.accountId = :accountId and t.entryType in " + REPORT_TYPES + " and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.OK and t.recurrence is null and t.executionDate >= :start and t.executionDate < :end group by t.income")
+    // Histórico variável em base caixa: compras CARD já entram via fatura projetada, e
+    // transferências/pagamentos de fatura não são consumo.
+    @Query("select t.income, coalesce(sum(t.value), 0), count(t.id) from Transaction t left join t.recurrence r where t.userId = :userId and t.accountId = :accountId and t.entryType = com.silva.edu.finances.domain.enums.TransactionEntryType.NORMAL and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.OK and r is null and t.executionDate >= :start and t.executionDate < :end group by t.income")
     List<Object[]> sumVariableHistory(@Param("userId") UUID userId, @Param("accountId") String accountId,
                                       @Param("start") Date start, @Param("end") Date end);
     @Query("select t.income, coalesce(sum(t.value), 0) from Transaction t where t.userId = :userId and t.accountId = :accountId and t.entryType in " + REPORT_TYPES + " and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.OK and t.executionDate >= :start and t.executionDate < :end group by t.income")
