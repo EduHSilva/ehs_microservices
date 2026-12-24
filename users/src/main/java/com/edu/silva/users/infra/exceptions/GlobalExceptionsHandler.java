@@ -66,6 +66,11 @@ public class GlobalExceptionsHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new DefaultResponse<Void>(ex.getMessage()));
     }
 
+    @ExceptionHandler(CustomExceptions.GoogleAccountNotLinkedException.class)
+    public ResponseEntity<@NonNull DefaultResponse<Void>> handleGoogleAccountNotLinked(CustomExceptions.GoogleAccountNotLinkedException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new DefaultResponse<Void>(ex.getMessage()));
+    }
+
     @ExceptionHandler(CustomExceptions.BadRequestException.class)
     public ResponseEntity<@NonNull DefaultResponse<Void>> handleBadRequest(CustomExceptions.BadRequestException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new DefaultResponse<Void>(ex.getMessage()));

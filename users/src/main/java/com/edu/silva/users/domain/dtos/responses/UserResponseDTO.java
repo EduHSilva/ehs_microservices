@@ -20,6 +20,7 @@ public class UserResponseDTO {
     private Date createdDate;
     private String email;
     private String username;
+    private String cpf;
     private UserStatus status;
     private List<UserRole> roles;
     private String companyName;

@@ -8,6 +8,7 @@ import com.edu.silva.users.domain.dtos.requests.AuthRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ChangePasswordRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ConfirmTokenRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ForgotPasswordRequestDTO;
+import com.edu.silva.users.domain.dtos.requests.GoogleLinkRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.RegisterRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ResetPasswordRequestDTO;
 import com.edu.silva.users.domain.dtos.responses.LoginResponseDTO;
@@ -27,7 +28,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -72,15 +72,8 @@ public class AuthController {
             @AuthenticationPrincipal User user,
             @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
         DecodedJWT jwt = verifyToken(authorization);
-        List<String> roles = user.getRoles().stream().map(Enum::name).toList();
-        LoginResponseDTO loginResponseDTO = new LoginResponseDTO(
-                user.getId(),
-                user.getUsername(),
-                user.getEmail(),
-                user.getLastLogin(),
-                tokenService.generateToken(user, resolveApp(jwt)),
-                roles,
-                AppScope.appsFor(roles).stream().map(Enum::name).toList());
+        LoginResponseDTO loginResponseDTO = LoginResponseDTO.of(
+                user, tokenService.generateToken(user, resolveApp(jwt)));
         return ResponseEntity.ok(new DefaultResponse<>("Auth successfully verified", loginResponseDTO));
     }
 
@@ -159,7 +152,7 @@ public class AuthController {
 
     @Operation(
             summary = "Log in",
-            description = "Authenticates with email and password or a Google ID token and returns a JWT scoped to the requested app.")
+            description = "Authenticates with email and password or a Google ID token (only for accounts with a linked Google account) and returns a JWT scoped to the requested app.")
     @PostMapping("login")
     public ResponseEntity<DefaultResponse<LoginResponseDTO>> login(@RequestBody @Valid AuthRequestDTO dto) {
         Optional<LoginResponseDTO> result = service.login(dto);
@@ -168,6 +161,27 @@ public class AuthController {
                     .body(new DefaultResponse<>(GENERIC_EMAIL_MESSAGE));
         }
         return ResponseEntity.ok(new DefaultResponse<>("Auth successfully verified", result.get()));
+    }
+
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Link a Google account", description = "Links a Google account (identified by the token's sub claim) to the authenticated account. Re-sending the same Google account is idempotent.")
+    @PostMapping("google/link")
+    public ResponseEntity<DefaultResponse<Void>> linkGoogle(
+            @RequestBody @Valid GoogleLinkRequestDTO dto,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        DecodedJWT jwt = verifyToken(authorization);
+        service.linkGoogle(UUID.fromString(jwt.getSubject()), dto);
+        return ResponseEntity.ok(new DefaultResponse<>("Conta Google vinculada com sucesso"));
+    }
+
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Unlink the Google account", description = "Removes the Google link of the authenticated account. Idempotent; blocked when the account has no local password.")
+    @DeleteMapping("google/unlink")
+    public ResponseEntity<DefaultResponse<Void>> unlinkGoogle(
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        DecodedJWT jwt = verifyToken(authorization);
+        service.unlinkGoogle(UUID.fromString(jwt.getSubject()));
+        return ResponseEntity.ok(new DefaultResponse<>("Conta Google desvinculada com sucesso"));
     }
 
     @SecurityRequirement(name = "bearerAuth")

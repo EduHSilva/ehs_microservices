@@ -9,6 +9,7 @@ import com.edu.silva.users.domain.dtos.requests.AuthRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ChangePasswordRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ConfirmTokenRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ForgotPasswordRequestDTO;
+import com.edu.silva.users.domain.dtos.requests.GoogleLinkRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.RegisterRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.ResetPasswordRequestDTO;
 import com.edu.silva.users.domain.dtos.requests.UpdateUserRequestDTO;
@@ -25,6 +26,7 @@ import com.edu.silva.users.domain.producers.UserProducer;
 import com.edu.silva.users.infra.exceptions.CustomExceptions;
 import com.edu.silva.users.infra.security.TokenService;
 import com.edu.silva.users.infra.security.annotattions.OnlyAdmin;
+import com.edu.silva.users.infra.validation.CpfValidator;
 import com.edu.silva.users.repositories.CompanyRepository;
 import com.edu.silva.users.repositories.UserRepository;
 import com.edu.silva.users.services.UserService;
@@ -37,7 +39,6 @@ import jakarta.transaction.Transactional;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -103,6 +104,8 @@ public class UserServiceImpl implements UserService {
             throw new CustomExceptions.InvalidRoleException("User cannot register with admin role");
         }
 
+        String cpf = CpfValidator.normalizeAndValidate(dto.cpf());
+
         String email = normalizeEmail(dto.email());
 
         // Busca inclusive DELETED para nunca criar e-mail duplicado. A resposta
@@ -113,9 +116,26 @@ public class UserServiceImpl implements UserService {
             return;
         }
 
+        if (repository.existsByCpf(cpf)) {
+            throw new CustomExceptions.ConflictException("CPF já cadastrado");
+        }
+
+        GoogleIdToken.Payload googlePayload = null;
+        if (dto.tokenGmail() != null && !dto.tokenGmail().isBlank()) {
+            googlePayload = verifyGooglePayload(dto.tokenGmail());
+            String googleSub = googlePayload.getSubject();
+            if (repository.findAnyByGoogleSub(googleSub).isPresent()) {
+                throw new CustomExceptions.ConflictException("Conta Google já vinculada a outro usuário");
+            }
+        }
+
         String encryptedPassword = new BCryptPasswordEncoder().encode(dto.password());
         User user = new User(dto.username(), email, encryptedPassword, Collections.singletonList(dto.role()));
         user.setStatus(UserStatus.WAITING_CONFIRMATION);
+        user.setCpf(cpf);
+        if (googlePayload != null) {
+            linkGoogleFields(user, googlePayload);
+        }
 
         Company company = null;
         if (dto.companyID() != null) {
@@ -191,12 +211,13 @@ public class UserServiceImpl implements UserService {
         List<User> users = repository.findAll(specification(q, status, role), Sort.by(Sort.Direction.DESC, "createdDate"));
 
         StringBuilder csv = new StringBuilder(CsvUtils.BOM);
-        csv.append(CsvUtils.line("id", "username", "email", "status", "roles", "company", "createdDate", "lastLogin"));
+        csv.append(CsvUtils.line("id", "username", "email", "cpf", "status", "roles", "company", "createdDate", "lastLogin"));
         for (User user : users) {
             csv.append(CsvUtils.line(
                     user.getId(),
                     user.getUsername(),
                     user.getEmail(),
+                    user.getCpf(),
                     user.getStatus(),
                     CsvUtils.join(user.getRoles()),
                     user.getCompany() == null ? "" : user.getCompany().getName(),
@@ -655,15 +676,7 @@ public class UserServiceImpl implements UserService {
 
         AuditLogger.log(currentActor(), "USER_PASSWORD_CHANGE", User.class.getSimpleName(), id, Map.of());
 
-        List<String> roleNames = user.getRoles().stream().map(Enum::name).toList();
-        return new LoginResponseDTO(
-                user.getId(),
-                user.getUsername(),
-                user.getEmail(),
-                user.getLastLogin(),
-                tokenService.generateToken(user, app),
-                roleNames,
-                AppScope.appsFor(roleNames).stream().map(Enum::name).toList());
+        return LoginResponseDTO.of(user, tokenService.generateToken(user, app));
     }
 
     /**
@@ -721,8 +734,8 @@ public class UserServiceImpl implements UserService {
     @Override
     public Optional<LoginResponseDTO> login(AuthRequestDTO dto) {
         User user;
-        if (dto.tokenGmail() != null && !dto.tokenGmail().isEmpty()) {
-            user = loginWithGoogle(dto);
+        if (dto.tokenGmail() != null && !dto.tokenGmail().isBlank()) {
+            user = loginWithGoogle(dto.tokenGmail());
         } else {
             UsernamePasswordAuthenticationToken userNamePassword =
                     new UsernamePasswordAuthenticationToken(dto.email(), dto.password());
@@ -750,77 +763,80 @@ public class UserServiceImpl implements UserService {
 
         user.setLastLogin(new Date());
         repository.save(user);
-        return Optional.of(new LoginResponseDTO(
-                user.getId(),
-                user.getUsername(),
-                user.getEmail(),
-                user.getLastLogin(),
-                token,
-                roleNames,
-                AppScope.appsFor(roleNames).stream().map(Enum::name).toList()));
+        return Optional.of(LoginResponseDTO.of(user, token));
     }
 
     /**
-     * Localiza a conta pelo e-mail verificado do Google ou a provisiona no
-     * primeiro login. Contas BLOCKED/DELETED continuam bloqueadas.
+     * Localiza a conta vinculada pelo claim {@code sub} do ID token do Google.
+     * Não valida pelo e-mail e não provisiona conta para e-mail desconhecido.
+     * Contas BLOCKED/DELETED continuam bloqueadas pelo fluxo principal.
      */
-    private User loginWithGoogle(AuthRequestDTO dto) {
-        GoogleIdToken.Payload payload = verifyToken(dto.tokenGmail());
+    private User loginWithGoogle(String tokenGmail) {
+        GoogleIdToken.Payload payload = verifyGooglePayload(tokenGmail);
+        return repository.findAnyByGoogleSub(payload.getSubject())
+                .orElseThrow(CustomExceptions.GoogleAccountNotLinkedException::new);
+    }
 
-        if (payload == null) {
+    @Override
+    @Transactional
+    public void linkGoogle(UUID userId, GoogleLinkRequestDTO dto) {
+        User user = repository.findById(userId)
+                .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(User.class.getSimpleName(), userId));
+
+        GoogleIdToken.Payload payload = verifyGooglePayload(dto.tokenGmail());
+        String googleSub = payload.getSubject();
+
+        if (user.getGoogleSub() != null && !user.getGoogleSub().isBlank()) {
+            if (user.getGoogleSub().equals(googleSub)) {
+                return;
+            }
+            throw new CustomExceptions.ConflictException(
+                    "Já existe uma conta Google vinculada. Desvincule antes de vincular outra.");
+        }
+
+        if (repository.findAnyByGoogleSub(googleSub).isPresent()) {
+            throw new CustomExceptions.ConflictException("Conta Google já vinculada a outro usuário");
+        }
+
+        linkGoogleFields(user, payload);
+        repository.save(user);
+        AuditLogger.log(currentActor(), "USER_GOOGLE_LINK", User.class.getSimpleName(), userId, Map.of());
+    }
+
+    @Override
+    @Transactional
+    public void unlinkGoogle(UUID userId) {
+        User user = repository.findById(userId)
+                .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(User.class.getSimpleName(), userId));
+
+        if (user.getGoogleSub() == null || user.getGoogleSub().isBlank()) {
+            return;
+        }
+
+        if (user.getPassword() == null || user.getPassword().isBlank()) {
+            throw new CustomExceptions.ConflictException(
+                    "Defina uma senha antes de desvincular o Google: a conta ficaria sem método de acesso");
+        }
+
+        user.setGoogleSub(null);
+        user.setGoogleEmail(null);
+        user.setGoogleLinkedAt(null);
+        repository.save(user);
+        AuditLogger.log(currentActor(), "USER_GOOGLE_UNLINK", User.class.getSimpleName(), userId, Map.of());
+    }
+
+    private GoogleIdToken.Payload verifyGooglePayload(String tokenGmail) {
+        GoogleIdToken.Payload payload = verifyToken(tokenGmail);
+        if (payload == null || payload.getSubject() == null || payload.getSubject().isBlank()) {
             throw new CustomExceptions.InvalidGmailTokenException("Invalid gmail token");
         }
-
-        // Sem e-mail verificado pelo Google não é seguro usar o endereço para
-        // localizar a conta (evita tomar conta alheia com e-mail não confirmado).
-        if (payload.getEmailVerified() == null || !payload.getEmailVerified()) {
-            throw new CustomExceptions.InvalidGmailTokenException("Gmail account is not verified");
-        }
-
-        String email = normalizeEmail(payload.getEmail());
-        if (email == null || email.isBlank()) {
-            throw new CustomExceptions.InvalidGmailTokenException("Gmail token without email");
-        }
-
-        return repository.findAnyByEmail(email)
-                .orElseGet(() -> provisionGoogleAccount(dto, email, (String) payload.get("name")));
+        return payload;
     }
 
-    /**
-     * Cria a conta no primeiro login com Google: e-mail já verificado, status
-     * OK e sem senha local (o acesso é sempre pelo Google até definir uma senha
-     * pelo "esqueci minha senha"). Só roles de auto-cadastro da aplicação.
-     */
-    private User provisionGoogleAccount(AuthRequestDTO dto, String email, String name) {
-        if (dto.app() == AppScope.ADMIN) {
-            throw new CustomExceptions.AppAccessDeniedException(dto.app().name());
-        }
-
-        UserRole role = dto.role() != null ? resolveRole(dto.app(), dto.role()) : defaultRole(dto.app());
-        if (!dto.app().signupRoles().contains(role.name())) {
-            throw new CustomExceptions.InvalidRoleException(
-                    "O perfil " + role.name() + " exige o cadastro completo");
-        }
-
-        User user = new User(resolveUsername(name, email), email, null,
-                new ArrayList<>(List.of(role)));
-        user.setStatus(UserStatus.OK);
-
-        try {
-            user = repository.save(user);
-        } catch (DataIntegrityViolationException e) {
-            // Corrida entre dois primeiros logins: a conta já foi criada.
-            return repository.findAnyByEmail(email).orElseThrow(() -> e);
-        }
-
-        createDefaultCompany(user, role);
-        if (user.getCompany() != null) {
-            user = repository.save(user);
-        }
-
-        AuditLogger.log("anonymous", "USER_GOOGLE_SIGNUP", User.class.getSimpleName(), user.getId(),
-                Map.of("app", dto.app().name(), "role", role.name()));
-        return user;
+    private void linkGoogleFields(User user, GoogleIdToken.Payload payload) {
+        user.setGoogleSub(payload.getSubject());
+        user.setGoogleEmail(normalizeEmail(payload.getEmail()));
+        user.setGoogleLinkedAt(new Date());
     }
 
     private void sendAppAccessEmail(User user, AuthRequestDTO dto) {
@@ -833,14 +849,6 @@ public class UserServiceImpl implements UserService {
         producer.publishAppAccessEmail(user, dto.app().name(), role.name(), token);
         AuditLogger.log(user.getId().toString(), "USER_APP_ACCESS_REQUEST", User.class.getSimpleName(), user.getId(),
                 Map.of("app", dto.app().name(), "role", role.name(), "origin", "login"));
-    }
-
-    private String resolveUsername(String name, String email) {
-        if (name != null && !name.isBlank()) {
-            return name.trim();
-        }
-        int at = email.indexOf('@');
-        return at > 0 ? email.substring(0, at) : email;
     }
 
     private boolean isAdmin() {

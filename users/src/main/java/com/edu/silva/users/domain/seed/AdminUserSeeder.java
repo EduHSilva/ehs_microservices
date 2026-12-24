@@ -5,6 +5,7 @@ import com.edu.silva.users.domain.entities.Company;
 import com.edu.silva.users.domain.entities.User;
 import com.edu.silva.users.domain.enums.UserRole;
 import com.edu.silva.users.domain.enums.UserStatus;
+import com.edu.silva.users.infra.validation.CpfValidator;
 import com.edu.silva.users.repositories.CompanyRepository;
 import com.edu.silva.users.repositories.UserRepository;
 import jakarta.annotation.PostConstruct;
@@ -29,11 +30,16 @@ public class AdminUserSeeder {
     @Value(value = "${admin.password}")
     private String password;
 
+    @Value(value = "${admin.cpf:52998224725}")
+    private String cpf;
+
     @PostConstruct
     public void seed() {
         if (userRepository.findAnyByEmail(email).isPresent()) {
             return;
         }
+
+        String normalizedCpf = CpfValidator.normalizeAndValidate(cpf);
 
         Company company = new Company();
         company.setName("EHS Admin");
@@ -45,6 +51,7 @@ public class AdminUserSeeder {
         admin.setUsername("Admin");
         admin.setEmail(email);
         admin.setPassword(passwordEncoder.encode(password));
+        admin.setCpf(normalizedCpf);
         admin.setStatus(UserStatus.OK);
         admin.setRoles(List.of(UserRole.ADMIN));
         admin.setCompany(company);

@@ -36,6 +36,14 @@ public class User implements UserDetails {
     @Column(unique = true)
     private String email;
     private String password;
+    @Column(length = 11)
+    private String cpf;
+    @Column(name = "google_sub")
+    private String googleSub;
+    @Column(name = "google_email")
+    private String googleEmail;
+    @Column(name = "google_linked_at")
+    private Date googleLinkedAt;
     @Enumerated(EnumType.STRING)
     private UserStatus status;
     @ElementCollection(fetch = FetchType.EAGER)
