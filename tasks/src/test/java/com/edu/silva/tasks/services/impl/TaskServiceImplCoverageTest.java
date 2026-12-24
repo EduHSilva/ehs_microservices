@@ -25,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -42,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -117,6 +119,7 @@ class TaskServiceImplCoverageTest {
         private TaskType type;
         private Date startDate;
         private Date endDate;
+        private Boolean clearEndDate;
         private TaskStatus status;
         private LocalDate completionDate;
         private TaskPriority priority;
@@ -203,8 +206,13 @@ class TaskServiceImplCoverageTest {
             return this;
         }
 
+        UpdateRequest clearEndDate(Boolean value) {
+            this.clearEndDate = value;
+            return this;
+        }
+
         UpdateTaskDTO build() {
-            return new UpdateTaskDTO(title, details, type, startDate, endDate, status, completionDate,
+            return new UpdateTaskDTO(title, details, type, startDate, endDate, clearEndDate, status, completionDate,
                     priority, clientId, clearClient, projectId, stageId, recurrenceDays,
                     recurrenceDayOfMonth, weeklyGoal);
         }
@@ -665,7 +673,8 @@ class TaskServiceImplCoverageTest {
 
         int firstWeekDays = 8 - today.getDayOfWeek().getValue();
         long scheduledPast = Math.min(2, firstWeekDays) + 2L;
-        long expectedScheduled = scheduledPast + 2L;
+        long currentWeekScheduled = Math.min(2, today.getDayOfWeek().getValue());
+        long expectedScheduled = scheduledPast + currentWeekScheduled;
         long expectedSkipped = Math.max(0, scheduledPast - 2L);
 
         DailyTaskStatisticsDTO stats = result.getDailyStatistics();
@@ -674,6 +683,60 @@ class TaskServiceImplCoverageTest {
         assertThat(stats.getCompletedDays()).isEqualTo(1);
         assertThat(stats.getSkippedDays()).isEqualTo(expectedSkipped);
         assertThat(stats.isCompletedToday()).isFalse();
+    }
+
+    @Test
+    void shouldCapCurrentWeekScheduledByAvailableDays() {
+        LocalDate today = RequestTimeZone.today();
+        LocalDate start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        UUID id = UUID.randomUUID();
+        Task task = task(TaskType.WEEKLY_GOAL, id);
+        task.setStartDate(date(start));
+        task.setWeeklyGoal(7);
+        stubFind(task);
+        when(completionRepository.countByTaskIdAndCompletionDateBetween(eq(id), any(LocalDate.class), any(LocalDate.class)))
+                .thenReturn(0L);
+
+        TaskResponseDTO result = service.findById(id);
+
+        DailyTaskStatisticsDTO stats = result.getDailyStatistics();
+        assertThat(stats).isNotNull();
+        assertThat(stats.getScheduledDays()).isEqualTo(today.getDayOfWeek().getValue());
+        assertThat(stats.getSkippedDays()).isZero();
+    }
+
+    @Test
+    void shouldClampPageAndSizeOnFindAll() {
+        LocalDate today = RequestTimeZone.today();
+        when(repository.findAllOverlappingPeriod(eq(userId), eq(TaskSource.STUDY),
+                any(Date.class), any(Date.class), any(Pageable.class))).thenReturn(Page.empty());
+
+        service.findAll(-3, 0, today, today, null, null);
+        service.findAll(0, 500, today, today, null, null);
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository, times(2)).findAllOverlappingPeriod(eq(userId), eq(TaskSource.STUDY),
+                any(Date.class), any(Date.class), captor.capture());
+        assertThat(captor.getAllValues()).extracting(Pageable::getPageNumber).containsExactly(0, 0);
+        assertThat(captor.getAllValues()).extracting(Pageable::getPageSize).containsExactly(1, 200);
+    }
+
+    @Test
+    void shouldClearEndDateWhenRequested() {
+        LocalDate today = RequestTimeZone.today();
+        Task task = task(TaskType.UNIQUE);
+        task.setStatus(TaskStatus.DELAYED);
+        task.setStartDate(date(today.minusDays(5)));
+        task.setEndDate(date(today.minusDays(1)));
+        stubFind(task);
+        stubSave();
+
+        TaskResponseDTO result = service.update(task.getId(),
+                update().clearEndDate(true).endDate(date(today.minusDays(10))).build());
+
+        assertThat(task.getEndDate()).isNull();
+        assertThat(result.getEndDate()).isNull();
+        assertThat(task.getStatus()).isEqualTo(TaskStatus.PENDING);
     }
 
     // ---- update: fields ----

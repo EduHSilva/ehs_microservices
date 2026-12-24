@@ -21,15 +21,10 @@ Serviço de tarefas e lembretes compartilhado por **Study** (tarefas/projetos) e
 - `TaskType`: `UNIQUE`, `DAILY`, `WEEKLY`, `MONTHLY`, `WEEKLY_GOAL`. Todos exceto `UNIQUE` são recorrentes; recorrentes não aceitam status `DELAYED` persistido (recalculado).
 - `TaskStatus`: `PENDING`, `WORKING`, `DONE`, `DELAYED`, `DELETED`; `TaskPriority`: `LOW`, `MEDIUM`, `HIGH` (padrão `MEDIUM`; usado pelos lembretes do Orçamentos); `TaskSource`: `STUDY`, `BUDGETS`.
 - Campos de criação (`AddTaskDTO`): `title` obrigatório, `details` (até 2000), `type`, `startDate`, `endDate`, `status`, `priority`, `clientId` (cliente do Orçamentos), `projectId`/`stageId` (Study), `recurrenceDays` (ISO 1..7, para `WEEKLY`), `recurrenceDayOfMonth` (1..31, para `MONTHLY`; ajustado em meses menores), `weeklyGoal` (1..7, para `WEEKLY_GOAL`).
-- `UpdateTaskDTO` aceita todos os campos opcionais, `completionDate` (LocalDate) e `clearClient=true` para desvincular cliente; `details` vazio limpa o texto.
+- `UpdateTaskDTO` aceita todos os campos opcionais, `completionDate` (LocalDate), `clearClient=true` para desvincular cliente e `clearEndDate=true` para limpar o prazo; `details` vazio limpa o texto.
 - Resposta (`TaskResponseDTO`): dados da tarefa, `completedDate`, campos de recorrência, `projectId`/`stageId`, `dailyStatistics` (`scheduledDays`, `completedDays`, `skippedDays`, `completedToday`) e `dailyCompletions` (filtradas pelo intervalo na lista; histórico completo no detalhe).
-- Recorrência: conclusão diária por tarefa; `WEEKLY_GOAL` cobra a meta semanal. O Study consulta este serviço com `X-User-ID` e `X-Time-Zone` para dashboard/projetos, degradando para lista vazia se o `tasks` falhar.
-
-## Limitações conhecidas
-
-- `UpdateTaskDTO` não permite limpar `endDate`.
-- `findAll` não faz clamp de `page`/`size`.
-- `WEEKLY_GOAL` em semana parcial ainda exige a meta cheia.
+- Recorrência: conclusão diária por tarefa; `WEEKLY_GOAL` cobra a meta semanal, limitada aos dias disponíveis em semanas parciais. O Study consulta este serviço com `X-User-ID` e `X-Time-Zone` para dashboard/projetos, degradando para lista vazia se o `tasks` falhar.
+- Paginação: `GET /tasks` faz clamp de `page` (>= 0) e `size` (1..200).
 
 ## Testes
 

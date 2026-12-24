@@ -104,7 +104,7 @@ class TaskServiceImplTest {
         Task task = uniqueTask(id);
         when(repository.findByIdAndUserIdAndSource(id, userId, TaskSource.STUDY))
                 .thenReturn(Optional.of(task));
-        UpdateTaskDTO request = new UpdateTaskDTO(null, null, null, null, null,
+        UpdateTaskDTO request = new UpdateTaskDTO(null, null, null, null, null, null,
                 TaskStatus.DONE, LocalDate.now(ZoneOffset.UTC).plusDays(1), null,
                 null, null, null, null, null, null, null);
 
@@ -118,7 +118,7 @@ class TaskServiceImplTest {
         Task task = uniqueTask(id);
         when(repository.findByIdAndUserIdAndSource(id, userId, TaskSource.STUDY))
                 .thenReturn(Optional.of(task));
-        UpdateTaskDTO request = new UpdateTaskDTO(null, null, null, null, null,
+        UpdateTaskDTO request = new UpdateTaskDTO(null, null, null, null, null, null,
                 TaskStatus.DELETED, null, null, null, null, null, null,
                 List.of(1), null, null);
 
@@ -135,7 +135,7 @@ class TaskServiceImplTest {
         when(repository.findByIdAndUserIdAndSource(id, userId, TaskSource.STUDY))
                 .thenReturn(Optional.of(task));
         when(repository.save(task)).thenReturn(task);
-        UpdateTaskDTO request = new UpdateTaskDTO(null, null, null, null, null,
+        UpdateTaskDTO request = new UpdateTaskDTO(null, null, null, null, null, null,
                 null, null, null, null, null, null, null, List.of(2), null, null);
 
         service.update(id, request);

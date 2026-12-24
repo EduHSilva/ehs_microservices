@@ -49,7 +49,9 @@ public class TaskController {
                     """
     )
     ResponseEntity<@NonNull DefaultResponse<PageResponse<TaskResponseDTO>>> all(
+            @Parameter(description = "Zero-based page index (clamped to >= 0).")
             @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "Page size (clamped to 1..200).")
             @RequestParam(defaultValue = "10") int size,
             @Parameter(description = "First date of the filter interval (yyyy-MM-dd). Defaults to today.", example = "2026-10-02")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
