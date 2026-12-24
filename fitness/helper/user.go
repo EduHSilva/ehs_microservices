@@ -13,6 +13,7 @@ const (
 	RoleStudent      = "HEALTH_USER"
 	RolePersonal     = "HEALTH_PERSONAL"
 	RoleNutritionist = "HEALTH_NUTRITIONIST"
+	RoleAdmin        = "ADMIN"
 )
 
 // Caller is the authenticated user forwarded by the gateway.
@@ -62,6 +63,12 @@ func (c Caller) IsNutritionist() bool {
 
 func (c Caller) IsProfessional() bool {
 	return c.IsPersonal() || c.IsNutritionist()
+}
+
+// IsAdmin reports whether the caller carries the platform ADMIN role. ADMIN
+// bypasses plan limits and does not need to consult the payments service.
+func (c Caller) IsAdmin() bool {
+	return c.HasRole(RoleAdmin)
 }
 
 // RequestedStudent returns the target student of a request: the student_id

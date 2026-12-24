@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"health/schemas/config"
 	"health/schemas/diet"
+	librarySchema "health/schemas/library"
 	"health/schemas/link"
 	"health/schemas/plan"
 	stravaSchema "health/schemas/strava"
@@ -30,6 +31,10 @@ var domainModels = []interface{}{
 	&diet.Meal{},
 	&diet.Food{},
 	&diet.MealFood{},
+	&librarySchema.WorkoutTemplate{},
+	&librarySchema.WorkoutTemplateExercise{},
+	&librarySchema.MealTemplate{},
+	&librarySchema.MealTemplateFood{},
 	&config.UserConfig{},
 	&config.History{},
 	&plan.TrainingPlan{},

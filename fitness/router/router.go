@@ -63,6 +63,7 @@ func initRoutes(router *gin.Engine) {
 	initStudentRoutes(router)
 	initProfessionalRoutes(router)
 	initStravaRoutes(router)
+	initLibraryRoutes(router)
 
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 }

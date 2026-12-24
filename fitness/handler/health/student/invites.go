@@ -124,6 +124,8 @@ func listReceivedInvites(ctx *gin.Context, caller helper.Caller) {
 }
 
 // ResendInviteHandler reenvia um convite pendente ou expirado.
+// Reenviar não cria novo convite nem vínculo ativo, então não passa pelo gate
+// de limite de alunos (PENDING não conta como aluno ativo).
 // @Summary Reenvia um convite
 // @Tags Alunos
 // @Produce json

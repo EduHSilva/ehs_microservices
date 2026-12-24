@@ -23,5 +23,6 @@
   "planAlreadyActive": "Já existe um plano ativo para este aluno",
   "invalidFoodName": "Informe o nome do alimento",
   "invalidFoodValues": "Os valores nutricionais devem ser números entre 0 e 9999,99",
-  "invalidFood": "Alimento inválido"
+  "invalidFood": "Alimento inválido",
+  "invalidExercise": "Exercício inválido"
 }

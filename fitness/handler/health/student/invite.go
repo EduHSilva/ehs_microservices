@@ -87,6 +87,17 @@ func InviteStudentHandler(ctx *gin.Context) {
 		return
 	}
 
+	if exceeded, err := invitePlanLimit(caller); err != nil {
+		if logger != nil {
+			logger.ErrF("error checking active student limit: %v", err)
+		}
+		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizerOf(ctx))
+		return
+	} else if exceeded != nil {
+		helper.SendPlanLimitExceeded(ctx, exceeded.Feature, exceeded.Limit, exceeded.Current, exceeded.Message)
+		return
+	}
+
 	token, err := newToken()
 	if err != nil {
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizerOf(ctx))
