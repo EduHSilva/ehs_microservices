@@ -74,3 +74,8 @@ Banco `budgets` com migrações Flyway (`V1__init.sql`, `V2__payment.sql`, `V3__
 ```bash
 mvn -pl budgets -am test
 ```
+
+O teste `BudgetTenantPostgresIntegrationTest` sobe PostgreSQL 17 real via Testcontainers
+(requer Docker; é ignorado automaticamente sem Docker), aplica as migrações Flyway com
+`ddl-auto=validate` e cobre CRUD, isolamento entre usuários, soft delete e transições/ordem
+do kanban.
