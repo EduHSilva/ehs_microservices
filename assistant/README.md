@@ -1,6 +1,6 @@
 # Assistant
 
-Serviço do **piloto do assistente financeiro** do EHS Finanças: responde em streaming (SSE) perguntas somente leitura sobre os dados do usuário, consultando o `finances` por endpoints internos e usando a API da Groq (compatível com OpenAI).
+Serviço do **assistente financeiro** do EHS Finanças: responde em streaming (SSE) perguntas somente leitura sobre os dados do usuário, consultando o `finances` por endpoints internos e usando a API da Groq (compatível com OpenAI). Hoje o acesso é restrito a usuários com role `ADMIN`.
 
 ## Configuração
 
@@ -18,7 +18,8 @@ Serviço do **piloto do assistente financeiro** do EHS Finanças: responde em st
 Cabeçalhos exigidos pelo serviço:
 
 - `X-User-ID` obrigatório (ausente/vazio → **401**).
-- `X-App-Scope` deve ser exatamente `FINANCES` (qualquer outro → **403**). O gateway só aceita tokens `FINANCES` com role correspondente e injeta esse header.
+- `X-User-Roles` deve conter a role `ADMIN` (ausente ou sem `ADMIN` → **403**).
+- `X-App-Scope` deve ser exatamente `FINANCES` (qualquer outro → **403**). O gateway só aceita tokens `FINANCES` de usuários `ADMIN` e injeta esse header.
 
 Corpo (`ChatRequest`):
 
@@ -39,9 +40,10 @@ Pré-condições: sem `GROQ_API_KEY` → **503**; quota diária esgotada → **4
 - Erros amigáveis: sem acesso à conta → `"Sem acesso a esta conta financeira."`; Finanças indisponível → `"Os dados financeiros estão indisponíveis agora. Tente novamente."`; Groq 429 → mensagem de limite do provedor; 401/403 → configuração inválida; outros → `"Não consegui falar com o provedor de IA agora."` / `"Não consegui responder agora. Tente novamente."`.
 - Logs registram modelo/tokens/latência sem conteúdo financeiro; quota é devolvida se a resposta terminar sem tokens.
 
-## Limitações do piloto (antes de abrir para outros usuários)
+## Pendências para abrir para outros usuários
 
-- Piloto fechado a qualquer token `FINANCES`; avaliar feature flag/role.
+O acesso está restrito a `ROLE ADMIN` no gateway, no serviço e no widget do web. Para abrir ao restante dos usuários:
+
 - Quota em memória (reinicia no deploy); avaliar persistência e guarda global de tokens.
 - Histórico apenas no cliente; persistência/auditoria/exclusão LGPD pendentes.
 - SSE em produção depende do nginx (`proxy_buffering off`) e do gateway; validar na VPS.

@@ -40,10 +40,10 @@ class ChatControllerCoverageTest {
 
     @Test
     void shouldRejectMissingOrBlankUserIdBeforeAnyOtherCheck() {
-        assertThatThrownBy(() -> controller.chat(userRequest, null, "FINANCES"))
+        assertThatThrownBy(() -> controller.chat(userRequest, null, "ADMIN", "FINANCES"))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         ex -> assertStatus(ex, HttpStatus.UNAUTHORIZED, "X-User-ID is required"));
-        assertThatThrownBy(() -> controller.chat(userRequest, "   ", "FINANCES"))
+        assertThatThrownBy(() -> controller.chat(userRequest, "   ", "ADMIN", "FINANCES"))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         ex -> assertStatus(ex, HttpStatus.UNAUTHORIZED, "X-User-ID is required"));
 
@@ -53,10 +53,22 @@ class ChatControllerCoverageTest {
     @Test
     void shouldRejectMissingOrWrongScope() {
         for (String scope : Arrays.asList(null, "", "BUDGETS", "FINANCE")) {
-            assertThatThrownBy(() -> controller.chat(userRequest, "user-1", scope))
+            assertThatThrownBy(() -> controller.chat(userRequest, "user-1", "ADMIN", scope))
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             ex -> assertStatus(ex, HttpStatus.FORBIDDEN,
                                     "Assistant is only available for FINANCES"));
+        }
+
+        verifyNoInteractions(chatService, quota);
+    }
+
+    @Test
+    void shouldRejectMissingOrNonAdminRoles() {
+        for (String roles : Arrays.asList(null, "", "   ", "FINANCES", "BUDGETS,STUDY", "ADMINISTRATOR")) {
+            assertThatThrownBy(() -> controller.chat(userRequest, "user-1", roles, "FINANCES"))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            ex -> assertStatus(ex, HttpStatus.FORBIDDEN,
+                                    "Assistant is only available for ADMIN users"));
         }
 
         verifyNoInteractions(chatService, quota);
@@ -68,7 +80,7 @@ class ChatControllerCoverageTest {
                 List.of(new ChatMessage("user", "oi"), new ChatMessage("assistant", "resposta")),
                 "acc-1", null, "pt-BR");
 
-        assertThatThrownBy(() -> controller.chat(request, "user-1", "FINANCES"))
+        assertThatThrownBy(() -> controller.chat(request, "user-1", "ADMIN", "FINANCES"))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         ex -> assertStatus(ex, HttpStatus.BAD_REQUEST, "The last message must be from the user"));
 
@@ -80,7 +92,7 @@ class ChatControllerCoverageTest {
         when(chatService.configured()).thenReturn(true);
         when(quota.tryAcquire("user-1")).thenReturn(true);
 
-        SseEmitter emitter = controller.chat(userRequest, "user-1", "FINANCES");
+        SseEmitter emitter = controller.chat(userRequest, "user-1", "ADMIN", "FINANCES");
 
         assertThat(emitter).isNotNull();
         assertThat(emitter.getTimeout()).isEqualTo(240_000L);
@@ -93,7 +105,7 @@ class ChatControllerCoverageTest {
         when(chatService.configured()).thenReturn(true);
         when(quota.tryAcquire("user-1")).thenReturn(true);
 
-        SseEmitter emitter = controller.chat(userRequest, "user-1", "finances");
+        SseEmitter emitter = controller.chat(userRequest, "user-1", "FINANCES, ADMIN", "finances");
 
         assertThat(emitter).isNotNull();
         verify(chatService).stream("user-1", userRequest, emitter);
