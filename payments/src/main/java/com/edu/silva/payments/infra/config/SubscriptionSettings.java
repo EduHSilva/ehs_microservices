@@ -133,6 +133,7 @@ public class SubscriptionSettings {
         return switch (plan) {
             case FINANCES -> "/app/finances/";
             case BUDGETS -> "/app/budgets/";
+            case FITNESS -> "/app/fitness/";
             case ALL -> "/app/";
         };
     }

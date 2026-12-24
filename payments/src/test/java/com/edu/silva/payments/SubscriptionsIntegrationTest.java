@@ -92,8 +92,8 @@ class SubscriptionsIntegrationTest {
     void shouldSeedCatalogAndExposePlansOnlyToAuthenticatedUsers() throws Exception {
         List<PlanResponse> seeded = subscriptionService.listPlans();
         assertThat(seeded).extracting(PlanResponse::code)
-                .containsExactly("FINANCES", "BUDGETS", "ALL");
-        assertThat(planRepository.count()).isEqualTo(3);
+                .containsExactly("FINANCES", "BUDGETS", "FITNESS", "ALL");
+        assertThat(planRepository.count()).isEqualTo(4);
         PlanResponse finances = seeded.get(0);
         assertThat(finances.prices().get("MONTHLY").priceCents()).isEqualTo(2000L);
         assertThat(finances.prices().get("QUARTERLY").priceCents()).isEqualTo(5700L);
@@ -101,9 +101,12 @@ class SubscriptionsIntegrationTest {
         assertThat(seeded.get(1).prices().get("MONTHLY").priceCents()).isEqualTo(3000L);
         assertThat(seeded.get(1).prices().get("QUARTERLY").priceCents()).isEqualTo(8550L);
         assertThat(seeded.get(1).prices().get("YEARLY").priceCents()).isEqualTo(32400L);
-        assertThat(seeded.get(2).prices().get("MONTHLY").priceCents()).isEqualTo(6000L);
-        assertThat(seeded.get(2).prices().get("QUARTERLY").priceCents()).isEqualTo(17100L);
-        assertThat(seeded.get(2).prices().get("YEARLY").priceCents()).isEqualTo(64800L);
+        assertThat(seeded.get(2).prices().get("MONTHLY").priceCents()).isEqualTo(5000L);
+        assertThat(seeded.get(2).prices().get("QUARTERLY").priceCents()).isEqualTo(14250L);
+        assertThat(seeded.get(2).prices().get("YEARLY").priceCents()).isEqualTo(54000L);
+        assertThat(seeded.get(3).prices().get("MONTHLY").priceCents()).isEqualTo(6000L);
+        assertThat(seeded.get(3).prices().get("QUARTERLY").priceCents()).isEqualTo(17100L);
+        assertThat(seeded.get(3).prices().get("YEARLY").priceCents()).isEqualTo(64800L);
 
         mockMvc.perform(get("/plans"))
                 .andExpect(status().isUnauthorized());
@@ -111,8 +114,9 @@ class SubscriptionsIntegrationTest {
         mockMvc.perform(get("/plans").header("X-User-ID", UUID.randomUUID().toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].code").value("FINANCES"))
-                .andExpect(jsonPath("$[2].code").value("ALL"))
-                .andExpect(jsonPath("$[2].entitledApps[2]").value("FITNESS"));
+                .andExpect(jsonPath("$[2].code").value("FITNESS"))
+                .andExpect(jsonPath("$[3].code").value("ALL"))
+                .andExpect(jsonPath("$[3].entitledApps[2]").value("FITNESS"));
     }
 
     @Test

@@ -219,11 +219,12 @@ Todas exigem `X-User-ID` + `X-User-Roles` com `ADMIN` (**401** sem identidade, *
 | `STRIPE_API_BASE` | `stripe.api-base` | Opcional; sobrescreve a base da API Stripe (testes/mock). Vazio = padrão do SDK. |
 | `STRIPE_PRICE_FINANCES_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.finances.monthly/quarterly/yearly` | Price IDs do Stripe do plano `FINANCES` por ciclo. Vazio = checkout desse par responde 503. |
 | `STRIPE_PRICE_BUDGETS_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.budgets.monthly/quarterly/yearly` | Price IDs do plano `BUDGETS` por ciclo. |
+| `STRIPE_PRICE_FITNESS_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.fitness.monthly/quarterly/yearly` | Price IDs do plano `FITNESS` por ciclo (R$ 50/mês; trimestral/anual com os mesmos descontos gerais). |
 | `STRIPE_PRICE_ALL_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.all.monthly/quarterly/yearly` | Price IDs do plano `ALL` por ciclo. |
 | `PAYMENTS_GRACE_DAYS` | `payments.grace-days` | Dias de carência após `past_due` (padrão `1`; `<= 0` desliga e vai direto para `CANCELED`). |
 | `PAYMENTS_TRIAL_DAYS` | `payments.trial-days` | Dias de trial aplicados aos planos pelo seeder (padrão `3`; `<= 0` sem trial). |
 | `SERVER_URL` | `payments.site-base-url` | URL pública base para montar as URLs de retorno padrão (padrão `http://localhost`; barra final removida). |
-| `PAYMENTS_CHECKOUT_SUCCESS_URL` | `payments.checkout-success-url` | URL de sucesso do Checkout (opcional). Vazia = `SERVER_URL` + `/app/finances/\|/app/budgets/\|/app/` + `?checkout=success` conforme o plano. |
+| `PAYMENTS_CHECKOUT_SUCCESS_URL` | `payments.checkout-success-url` | URL de sucesso do Checkout (opcional). Vazia = `SERVER_URL` + `/app/finances/\|/app/budgets/\|/app/fitness/\|/app/` + `?checkout=success` conforme o plano. |
 | `PAYMENTS_CHECKOUT_CANCEL_URL` | `payments.checkout-cancel-url` | URL de cancelamento do Checkout (opcional). Vazia = mesma lógica com `?checkout=cancel`. |
 | `PAYMENTS_PORTAL_RETURN_URL` | `payments.portal-return-url` | URL de retorno do Billing Portal (opcional). Vazia = `SERVER_URL/app/`. |
 | `USERS_SERVICE_URL` | `payments.users-service-url` | Base do `users` para `GET /internal/profiles` (padrão `http://localhost:8181`; no compose `http://users:8181`). |

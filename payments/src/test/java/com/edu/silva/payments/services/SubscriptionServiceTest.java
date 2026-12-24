@@ -203,17 +203,21 @@ class SubscriptionServiceTest {
         finances.setPriceMonthlyCents(2000L);
         finances.setPriceQuarterlyCents(5700L);
         finances.setPriceYearlyCents(21600L);
+        Plan fitness = plan("FITNESS", "Fitness", "FITNESS");
+        fitness.setPriceMonthlyCents(5000L);
+        fitness.setPriceQuarterlyCents(14250L);
+        fitness.setPriceYearlyCents(54000L);
         Plan all = plan("ALL", "Tudo", "FINANCES,BUDGETS,FITNESS");
         all.setPriceMonthlyCents(6000L);
         all.setPriceQuarterlyCents(17100L);
         all.setPriceYearlyCents(64800L);
         when(planRepository.findByActiveTrueOrderBySortOrderAsc())
-                .thenReturn(List.of(finances, budgets, all));
+                .thenReturn(List.of(finances, budgets, fitness, all));
 
         List<PlanResponse> plans = service.listPlans();
 
         assertThat(plans).extracting(PlanResponse::code)
-                .containsExactly("FINANCES", "BUDGETS", "ALL");
+                .containsExactly("FINANCES", "BUDGETS", "FITNESS", "ALL");
         PlanResponse financesResponse = plans.get(0);
         assertThat(financesResponse.trialDays()).isEqualTo(3);
         assertThat(financesResponse.entitledApps()).containsExactly("FINANCES");
@@ -222,8 +226,12 @@ class SubscriptionServiceTest {
         assertThat(financesResponse.prices().get("YEARLY").priceCents()).isEqualTo(21600L);
         assertThat(financesResponse.prices().get("MONTHLY").currency()).isEqualTo("BRL");
         assertThat(plans.get(1).entitledApps()).containsExactly("FINANCES", "BUDGETS");
-        assertThat(plans.get(2).entitledApps()).containsExactly("FINANCES", "BUDGETS", "FITNESS");
-        assertThat(plans.get(2).prices().get("YEARLY").priceCents()).isEqualTo(64800L);
+        assertThat(plans.get(2).entitledApps()).containsExactly("FITNESS");
+        assertThat(plans.get(2).prices().get("MONTHLY").priceCents()).isEqualTo(5000L);
+        assertThat(plans.get(2).prices().get("QUARTERLY").priceCents()).isEqualTo(14250L);
+        assertThat(plans.get(2).prices().get("YEARLY").priceCents()).isEqualTo(54000L);
+        assertThat(plans.get(3).entitledApps()).containsExactly("FINANCES", "BUDGETS", "FITNESS");
+        assertThat(plans.get(3).prices().get("YEARLY").priceCents()).isEqualTo(64800L);
     }
 
     // ------------------------------------------------------------------

@@ -5,6 +5,7 @@ import java.util.Locale;
 public enum PlanCode {
     FINANCES,
     BUDGETS,
+    FITNESS,
     ALL;
 
     public static PlanCode parse(String value) {

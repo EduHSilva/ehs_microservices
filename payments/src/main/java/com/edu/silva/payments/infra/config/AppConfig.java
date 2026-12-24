@@ -32,6 +32,9 @@ public class AppConfig {
             @Value("${stripe.price.budgets.monthly:}") String budgetsMonthly,
             @Value("${stripe.price.budgets.quarterly:}") String budgetsQuarterly,
             @Value("${stripe.price.budgets.yearly:}") String budgetsYearly,
+            @Value("${stripe.price.fitness.monthly:}") String fitnessMonthly,
+            @Value("${stripe.price.fitness.quarterly:}") String fitnessQuarterly,
+            @Value("${stripe.price.fitness.yearly:}") String fitnessYearly,
             @Value("${stripe.price.all.monthly:}") String allMonthly,
             @Value("${stripe.price.all.quarterly:}") String allQuarterly,
             @Value("${stripe.price.all.yearly:}") String allYearly
@@ -39,6 +42,7 @@ public class AppConfig {
         Map<PlanCode, Map<SubscriptionCycle, String>> prices = new EnumMap<>(PlanCode.class);
         prices.put(PlanCode.FINANCES, cycles(financesMonthly, financesQuarterly, financesYearly));
         prices.put(PlanCode.BUDGETS, cycles(budgetsMonthly, budgetsQuarterly, budgetsYearly));
+        prices.put(PlanCode.FITNESS, cycles(fitnessMonthly, fitnessQuarterly, fitnessYearly));
         prices.put(PlanCode.ALL, cycles(allMonthly, allQuarterly, allYearly));
         return new SubscriptionSettings(
                 graceDays,

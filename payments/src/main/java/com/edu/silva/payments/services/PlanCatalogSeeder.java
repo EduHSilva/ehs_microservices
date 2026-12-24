@@ -36,9 +36,12 @@ public class PlanCatalogSeeder implements ApplicationRunner {
         seed("BUDGETS", "Orçamentos",
                 "Orçamentos pago com Finanças pago incluído (combo).",
                 3000L, 8550L, 32400L, "FINANCES,BUDGETS", 2);
+        seed("FITNESS", "Fitness",
+                "Fitness profissional completo: alunos e biblioteca de modelos ilimitados.",
+                5000L, 14250L, 54000L, "FITNESS", 3);
         seed("ALL", "Tudo",
                 "Finanças pago, Orçamentos pago e Fitness completo (Estudos fora).",
-                6000L, 17100L, 64800L, "FINANCES,BUDGETS,FITNESS", 3);
+                6000L, 17100L, 64800L, "FINANCES,BUDGETS,FITNESS", 4);
     }
 
     private void seed(String code, String name, String description,

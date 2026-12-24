@@ -193,6 +193,7 @@ public class EntitlementService {
         return switch (planCode) {
             case FINANCES -> EnumSet.of(EntitlementApp.FINANCES);
             case BUDGETS -> EnumSet.of(EntitlementApp.FINANCES, EntitlementApp.BUDGETS);
+            case FITNESS -> EnumSet.of(EntitlementApp.FITNESS);
             case ALL -> EnumSet.allOf(EntitlementApp.class);
         };
     }
