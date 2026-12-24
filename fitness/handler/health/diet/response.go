@@ -79,6 +79,7 @@ type FoodResponse struct {
 	Fiber        float64 `json:"fiber"`
 	PortionLabel string  `json:"portion_label"`
 	PortionGrams float64 `json:"portion_grams"`
+	Custom       bool    `json:"custom,omitempty"`
 }
 
 func ConvertFoodsToResponse(food *diet.Food) FoodResponse {
@@ -92,6 +93,7 @@ func ConvertFoodsToResponse(food *diet.Food) FoodResponse {
 		Fiber:        food.Fiber,
 		PortionLabel: food.PortionLabel,
 		PortionGrams: food.PortionGrams,
+		Custom:       food.AuthorID != nil,
 	}
 }
 

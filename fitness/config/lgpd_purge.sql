@@ -110,6 +110,11 @@ BEGIN
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES ('meals', v_count);
 
+    -- Só a biblioteca pessoal sai; o catálogo global (author_id nulo) permanece.
+    DELETE FROM foods WHERE author_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('foods', v_count);
+
     DELETE FROM user_configs WHERE user_id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES ('user_configs', v_count);

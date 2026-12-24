@@ -13,6 +13,7 @@ import (
 
 const (
 	foodSearchLimit     = 30
+	ownFoodListLimit    = 100
 	foodSearchMaxTokens = 8
 
 	accentedRunes = "áàâãäÁÀÂÃÄéèêëÉÈÊËíìîïÍÌÎÏóòôõöÓÒÔÕÖúùûüÚÙÛÜçñÇÑ"
@@ -32,12 +33,14 @@ var accentFolder = strings.NewReplacer(
 	"ç", "c", "ñ", "n",
 )
 
-// SearchFoodHandler busca no catálogo global de alimentos.
+// SearchFoodHandler busca no catálogo global e na biblioteca pessoal do
+// usuário autenticado. Com mine=true lista apenas os alimentos próprios.
 // @Summary Busca alimentos
 // @Description Busca por palavras do nome, ignorando acentos e caixa.
 // @Tags Dieta
 // @Produce json
 // @Param query query string false "Trecho do nome"
+// @Param mine query bool false "Somente alimentos do próprio usuário"
 // @Success 200 {object} map[string]interface{}
 // @Failure 401 {object} helper.ErrorResponse
 // @Router /diet/meal/food [get]
@@ -48,17 +51,30 @@ func SearchFoodHandler(ctx *gin.Context) {
 	getI18n, _ := ctx.Get("i18n")
 	localizer := getI18n.(*i18n.Localizer)
 
-	if _, exists := helper.GatewayCaller(ctx); !exists {
+	caller, exists := helper.GatewayCaller(ctx)
+	if !exists {
 		helper.SendErrorDefault(ctx, http.StatusUnauthorized, localizer)
 		return
 	}
 
+	mine := strings.EqualFold(strings.TrimSpace(ctx.Query("mine")), "true")
+
 	query := db.Model(&diet.Food{})
+	if mine {
+		query = query.Where("author_id = ?", caller.ID)
+	} else {
+		query = query.Where("(author_id IS NULL OR author_id = ?)", caller.ID)
+	}
 	for _, token := range foodSearchTokens(ctx.Query("query")) {
 		query = query.Where(foodNameNormalized+" LIKE ?", "%"+token+"%")
 	}
 
-	if err := query.Order("name ASC").Limit(foodSearchLimit).Find(&foods).Error; err != nil {
+	limit := foodSearchLimit
+	if mine {
+		limit = ownFoodListLimit
+	}
+	if err := query.Order("CASE WHEN author_id IS NULL THEN 1 ELSE 0 END, name ASC").Limit(limit).
+		Find(&foods).Error; err != nil {
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
 		return
 	}
