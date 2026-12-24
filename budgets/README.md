@@ -61,7 +61,7 @@ Serviço do produto EHS Orçamentos: clientes, orçamentos com itens, aprovaçã
 ## Limitações conhecidas
 
 - Geração de link exige `PAYMENTS_SERVICE_URL` e `INTERNAL_TOKEN` alinhados com o `payments`; sem as chaves Stripe no `payments` o endpoint responde 503.
-- Não há expiração automática do link de pagamento nem cancelamento manual pelo usuário; o status é atualizado pelo webhook do Stripe via callback interno.
+- Não há cancelamento manual do link de pagamento pelo usuário; o status (`PAID`/`EXPIRED`/`CANCELED`) é atualizado pelo webhook do Stripe ou pelo job de expiração do `payments` via callback interno.
 - O `returnUrl` padrão aponta para a página pública de aprovação do frontend (`BUDGETS_APPROVAL_PATH`, padrão `/app/budgets/approval/`); ajuste conforme o domínio/rotas do web.
 
 - O link público (`approvalToken`) expira em `approvalTokenExpiresAt` e pode ser rotacionado pelo endpoint privado de regeneração; as rotas `/budgets/public/**` têm rate limit por IP (`BUDGETS_PUBLIC_RATE_LIMIT_PER_MINUTE`, padrão 60). Links já compartilhados deixam de funcionar depois de expirados ou regenerados.
