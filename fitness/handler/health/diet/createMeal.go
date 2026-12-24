@@ -55,6 +55,16 @@ func CreateMealHandler(ctx *gin.Context) {
 		return
 	}
 
+	validFoods, err := validateMealFoods(caller.ID, request.Foods, nil)
+	if err != nil {
+		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
+		return
+	}
+	if !validFoods {
+		helper.SendError(ctx, http.StatusBadRequest, localizer.MustLocalize(&i18n.LocalizeConfig{MessageID: "invalidFood"}))
+		return
+	}
+
 	var existingMeal diet.Meal
 	if err := db.Where("name = ? AND student_id = ?", request.Name, studentID).First(&existingMeal).Error; err == nil {
 		logger.Err("Meal already exists")
@@ -84,11 +94,11 @@ func CreateMealHandler(ctx *gin.Context) {
 		})
 	}
 
-	err := db.Transaction(func(tx *gorm.DB) error {
+	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&meal).Error; err != nil {
 			return err
 		}
-		return tx.Preload("Foods.Food").First(&meal, meal.ID).Error
+		return withMealFoods(tx).First(&meal, meal.ID).Error
 	})
 	if err != nil {
 		logger.ErrF("Error in CreateMealHandler: %s", err.Error())

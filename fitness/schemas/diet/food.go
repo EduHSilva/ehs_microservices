@@ -5,8 +5,11 @@ import "gorm.io/gorm"
 type Food struct {
 	gorm.Model
 
-	Code string `gorm:"size:20;uniqueIndex"`
+	Code string `gorm:"size:50;uniqueIndex"`
 	Name string `gorm:"size:255;not null;index"`
+	// AuthorID nulo identifica o catálogo global; preenchido, é o alimento
+	// da biblioteca pessoal do usuário.
+	AuthorID *string `gorm:"type:uuid;index"`
 
 	// Medida caseira de referência (ex.: fatia = 25 g). A quantidade da refeição
 	// continua em gramas; a porção serve só para facilitar o preenchimento.

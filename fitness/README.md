@@ -36,7 +36,11 @@ Todas as rotas abaixo aceitam o prefixo externo `/fitness` (ex.: `GET /fitness/w
 
 ### Dieta (`diet.go`)
 
-`GET diet/meal/food`, `POST/PUT/DELETE/GET diet/meal`, `GET diet/meals`.
+`GET/POST/PUT/DELETE diet/meal/food`, `POST/PUT/DELETE/GET diet/meal`, `GET diet/meals`.
+
+- `GET diet/meal/food?query=&mine=` busca no catálogo global (TACO + complemento) e na biblioteca pessoal do usuário autenticado (`author_id` nulo = global; preenchido = do autor), priorizando os próprios; `mine=true` lista somente os alimentos do usuário. A resposta traz `custom: true` para alimentos próprios.
+- `POST diet/meal/food`, `PUT diet/meal/food?id=`, `DELETE diet/meal/food?id=` gerenciam a biblioteca pessoal (nome + macros por 100 g: `calories`, `protein`, `carbs`, `fat`, `fiber`). Validação: nome 1–120 caracteres, macros entre 0 e 9999,99, nome único por autor (ignorando caixa) e edição/exclusão restritas ao autor (alimento global ou de outro usuário → 404). Exclusão lógica; refeições antigas continuam exibindo o alimento.
+- `POST/PUT diet/meal` aceitam apenas alimentos do catálogo global, próprios do usuário que salva ou já presentes na refeição em edição; qualquer outro id → 400 (`invalidFood`).
 
 ### Configuração e histórico (`config.go`)
 
@@ -74,7 +78,7 @@ Regras de negócio da integração:
 
 ## Banco e LGPD
 
-Banco `health`; migrações no boot; seed de exercícios e alimentos TACO (catálogos globais `foods`/`exercises` nunca são apagados pela LGPD). A purga `lgpd_purge_user` cobre treinos, refeições, configs, históricos e vínculos, e é verificada pelo teste `config/lgpd_purge_test.go` (`go test ./...` no CI).
+Banco `health`; migrações no boot; seed de exercícios e alimentos TACO. Os catálogos globais (`foods` com `author_id` nulo e `exercises`) nunca são apagados pela LGPD; a purga remove apenas alimentos da biblioteca pessoal (`foods.author_id = p_user_id`). A função `lgpd_purge_user` cobre treinos, refeições, configs, históricos, biblioteca pessoal de alimentos e vínculos, e é verificada pelo teste `config/lgpd_purge_test.go` (`go test ./...` no CI).
 
 ## Testes
 

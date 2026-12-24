@@ -20,5 +20,8 @@
   "inviteExpired": "Este convite expirou",
   "invalidExerciseName": "Informe o nome do exercício",
   "invalidExerciseBodyPart": "Parte do corpo inválida",
-  "planAlreadyActive": "Já existe um plano ativo para este aluno"
+  "planAlreadyActive": "Já existe um plano ativo para este aluno",
+  "invalidFoodName": "Informe o nome do alimento",
+  "invalidFoodValues": "Os valores nutricionais devem ser números entre 0 e 9999,99",
+  "invalidFood": "Alimento inválido"
 }

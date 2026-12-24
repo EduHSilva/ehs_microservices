@@ -74,6 +74,21 @@ func UpdateMealHandler(ctx *gin.Context) {
 		return
 	}
 
+	existingFoods, err := existingMealFoodIDs(meal.ID)
+	if err != nil {
+		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
+		return
+	}
+	validFoods, err := validateMealFoods(caller.ID, request.Foods, existingFoods)
+	if err != nil {
+		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
+		return
+	}
+	if !validFoods {
+		helper.SendError(ctx, http.StatusBadRequest, localizer.MustLocalize(&i18n.LocalizeConfig{MessageID: "invalidFood"}))
+		return
+	}
+
 	err = db.Transaction(func(tx *gorm.DB) error {
 		meal.Name = request.Name
 		meal.Hour = request.Hour
@@ -98,7 +113,7 @@ func UpdateMealHandler(ctx *gin.Context) {
 		}
 
 		meal.Foods = nil
-		return tx.Preload("Foods.Food").First(meal, meal.ID).Error
+		return withMealFoods(tx).First(meal, meal.ID).Error
 	})
 	if err != nil {
 		logger.ErrF("error updating: %s", err.Error())

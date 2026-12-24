@@ -24,7 +24,7 @@ func TestLgpdPurgeCoversModels(t *testing.T) {
 		t.Fatal("v_covered não encontrado em lgpd_purge.sql")
 	}
 
-	catalogs := map[string]bool{"exercises": true, "foods": true}
+	catalogs := map[string]bool{"exercises": true}
 	naming := schema.NamingStrategy{}
 	modelTables := map[string]bool{}
 
@@ -45,7 +45,7 @@ func TestLgpdPurgeCoversModels(t *testing.T) {
 			t.Errorf("tabela coberta %s não corresponde a nenhum model GORM; renomeou ou removeu?", table)
 		}
 	}
-	// Catálogos entram em v_covered só para o drift check ignorá-los; nunca podem ser apagados.
+	// Catálogo global de exercícios nunca pode ser apagado.
 	for table := range catalogs {
 		if !covered[table] {
 			t.Errorf("catálogo global %s deve constar em v_covered (ignorado pelo drift check)", table)
@@ -54,6 +54,21 @@ func TestLgpdPurgeCoversModels(t *testing.T) {
 		if deletePattern.MatchString(string(content)) {
 			t.Errorf("lgpd_purge.sql não pode apagar o catálogo global %s", table)
 		}
+	}
+
+	// Em foods só a biblioteca pessoal (author_id = p_user_id) pode ser apagada;
+	// o catálogo global (author_id nulo) precisa ficar intacto.
+	foodDeletePattern := regexp.MustCompile(`(?i)delete\s+from\s+foods\b`)
+	foodDeletes := foodDeletePattern.FindAllString(string(content), -1)
+	if len(foodDeletes) != 1 {
+		t.Errorf("lgpd_purge.sql deve ter exatamente um DELETE FROM foods (biblioteca pessoal), encontrou %d", len(foodDeletes))
+	}
+	foodScopedDelete := regexp.MustCompile(`(?i)delete\s+from\s+foods\s+where\s+author_id\s*=\s*p_user_id\s*;`)
+	if !foodScopedDelete.MatchString(string(content)) {
+		t.Error("lgpd_purge.sql deve apagar apenas foods da biblioteca pessoal (WHERE author_id = p_user_id)")
+	}
+	if !covered["foods"] {
+		t.Error("tabela foods deve continuar em v_covered")
 	}
 }
 

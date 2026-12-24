@@ -50,8 +50,7 @@ func DeleteMealHandler(ctx *gin.Context) {
 	}
 
 	meal := &diet.Meal{}
-	err := db.Where("id = ? AND student_id = ?", id, studentID).
-		Preload("Foods.Food").
+	err := withMealFoods(db.Where("id = ? AND student_id = ?", id, studentID)).
 		First(meal).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

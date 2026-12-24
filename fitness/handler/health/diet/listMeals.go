@@ -41,8 +41,7 @@ func GetMealsHandler(ctx *gin.Context) {
 		return
 	}
 
-	if err := db.Where("student_id = ?", studentID).Order("hour").
-		Preload("Foods.Food").
+	if err := withMealFoods(db.Where("student_id = ?", studentID).Order("hour")).
 		Find(&meals).Error; err != nil {
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
 		return

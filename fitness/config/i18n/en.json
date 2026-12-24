@@ -20,5 +20,8 @@
   "inviteExpired": "This invitation has expired",
   "invalidExerciseName": "Enter the exercise name",
   "invalidExerciseBodyPart": "Invalid body part",
-  "planAlreadyActive": "There is already an active plan for this student"
+  "planAlreadyActive": "There is already an active plan for this student",
+  "invalidFoodName": "Enter the food name",
+  "invalidFoodValues": "Nutrition values must be numbers between 0 and 9999.99",
+  "invalidFood": "Invalid food"
 }
