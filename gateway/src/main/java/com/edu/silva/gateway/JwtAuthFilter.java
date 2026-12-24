@@ -70,8 +70,9 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         }
 
         // Rotas públicas: saúde, endpoints públicos de autenticação, confirmação de
-        // cadastro, aprovação pública de orçamento, documentação e o admin do Spring
-        // Boot Admin. Headers de identidade enviados pelo cliente são removidos.
+        // cadastro, aprovação pública de orçamento e documentação. O Spring Boot Admin
+        // não usa JWT: o próprio admin exige login por sessão. Headers de identidade
+        // enviados pelo cliente são removidos.
         if (isPublicPath(path, service)) {
             Logger.log(null, method, path, service, meta, ip);
             return chain.filter(stripClientIdentity(exchange));
