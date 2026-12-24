@@ -83,6 +83,8 @@ services:
       - "9091:9091"
     environment:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-discover:8761/eureka/
+      ADMIN_MONITOR_USER: ${ADMIN_MONITOR_USER:-admin}
+      ADMIN_MONITOR_PASSWORD: ${ADMIN_MONITOR_PASSWORD:-change-me}
 
 
   gateway:

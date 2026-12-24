@@ -8,7 +8,7 @@ API gateway reativo (**Spring Cloud Gateway WebFlux**) e única porta de entrada
 - `spring.cloud.gateway.server.webflux.discovery.locator.enabled=true` (service id em minúsculas): cada serviço registrado (`users`, `budgets`, `finances`, `assistant`, `tasks`, `study`, `fitness`, `notifications`, `payments`) vira rota `/<servico>/**`; o prefixo é removido antes de chegar ao serviço.
 - Rotas explícitas:
   - `/health`, `/health/**` → `lb://fitness`, `RewritePath` remove `/health` (alias para as rotas do `fitness`).
-  - `/admin`, `/admin/**` → `lb://admin`, `RewritePath` remove `/admin`.
+  - `/admin`, `/admin/**` → `lb://admin`, `RewritePath` remove `/admin` e envia `X-Forwarded-Prefix: /admin`.
 - CORS: libera todas as origens/métodos/headers, sem credenciais (`allow-credentials=false`).
 - `API_SECURITY_TOKEN_SECRET` (padrão local `local-dev-secret`) precisa ser **o mesmo** do `users`, que assina os JWTs. TTL padrão do token: `168 h` (`API_SECURITY_TOKEN_TTL_HOURS` no `users`).
 - Revogação de sessão: `USERS_SERVICE_URL` (padrão local `http://localhost:8181`), `INTERNAL_TOKEN` (igual ao `users`; obrigatório em produção) e `API_SECURITY_SESSION_CACHE_TTL_SECONDS` (padrão `30`, `0` desliga o cache). Timeout da consulta: `USERS_SERVICE_TIMEOUT_MS` (padrão `3000`).
@@ -18,7 +18,7 @@ API gateway reativo (**Spring Cloud Gateway WebFlux**) e única porta de entrada
 
 1. Resolve o serviço pelo host da rota (`lb://budgets` → `budgets`) e calcula o caminho sem o prefixo do serviço.
 2. **Rotas internas**: qualquer caminho `/internal`, `/internal/**` ou que contenha `/internal/` retorna **404** no gateway, mesmo com token válido.
-3. **Rotas públicas** (sem JWT): `/ping` e `/ping/**`; endpoints públicos de auth (`/auth/login`, `/auth/register`, `/auth/apps/request`, `/auth/apps/confirm`, `/auth/password/forgot`, `/auth/password/reset`); `/confirm/**` (confirmação de cadastro); `/budgets/public/**` no serviço `budgets` (caminho externo `/budgets/budgets/public/**`); callback OAuth do Strava no serviço `fitness` (`/fitness/strava/callback`, prefixo removido para `/strava/callback`, e `/health/strava/callback` — somente o callback; `status/connect/sync/disconnect` seguem autenticados); webhook do Stripe no serviço `payments` (`/payments/webhooks/stripe` e `/webhooks/stripe` — somente esse caminho; as demais rotas do `payments` seguem autenticadas e `/internal/**` continua bloqueado); todo o serviço `admin`; qualquer caminho contendo `swagger` ou iniciando em `/v3/api-docs`. Em rotas públicas, `X-User-ID`, `X-User-Roles` e `X-App-Scope` enviados pelo cliente são removidos.
+3. **Rotas públicas** (sem JWT): `/ping` e `/ping/**`; endpoints públicos de auth (`/auth/login`, `/auth/register`, `/auth/apps/request`, `/auth/apps/confirm`, `/auth/password/forgot`, `/auth/password/reset`); `/confirm/**` (confirmação de cadastro); `/budgets/public/**` no serviço `budgets` (caminho externo `/budgets/budgets/public/**`); callback OAuth do Strava no serviço `fitness` (`/fitness/strava/callback`, prefixo removido para `/strava/callback`, e `/health/strava/callback` — somente o callback; `status/connect/sync/disconnect` seguem autenticados); webhook do Stripe no serviço `payments` (`/payments/webhooks/stripe` e `/webhooks/stripe` — somente esse caminho; as demais rotas do `payments` seguem autenticadas e `/internal/**` continua bloqueado); todo o serviço `admin` (que exige login próprio por sessão antes de expor a UI/API); qualquer caminho contendo `swagger` ou iniciando em `/v3/api-docs`. Em rotas públicas, `X-User-ID`, `X-User-Roles` e `X-App-Scope` enviados pelo cliente são removidos.
 4. Demais rotas exigem `Authorization: Bearer <token>`; token ausente, inválido/expirado ou sem `sub` → **401**.
 5. **Sessão atual** (exceto `users`, que valida status/`tokenVersion` na própria `SecurityFilter`): o `sub` precisa ser UUID e o gateway consulta `GET /internal/sessions/{id}` no `users` (com `X-Internal-Token`) validando `status=OK` e `tokenVersion == ver` do JWT. Resultado: `VALID` segue o fluxo; `REVOKED` (usuário bloqueado/excluído, versão divergente ou inexistente) → **401**; falha ao consultar o `users` (erro/timeout/token interno ausente) → **503** (falha fechada). A consulta é cacheada por usuário por `API_SECURITY_SESSION_CACHE_TTL_SECONDS` (padrão `30 s`, máximo de 10 mil entradas); um token com `ver` maior que o cache força nova consulta (ex.: senha trocada e novo login).
 6. **Escopo**:
@@ -34,9 +34,9 @@ API gateway reativo (**Spring Cloud Gateway WebFlux**) e única porta de entrada
 
 Bloqueio, exclusão, troca de senha, mudança de roles e "sair de todas as sessões" incrementam `tokenVersion` no `users` e passam a valer no gateway em até `API_SECURITY_SESSION_CACHE_TTL_SECONDS` (padrão 30 s), em vez de esperar o JWT expirar. Com `users` indisponível o gateway responde **503** (fail-closed) e não grava cache de falha; respostas `404` são cacheadas como sessão revogada. Veja [`regras-negocio.md`](../regras-negocio.md).
 
-### Admin público
+### Admin do Spring Boot Admin
 
-A rota `admin` é liberada sem autenticação no gateway (e o nginx de dev publica `/admin`). Em produção o nginx sobrescreve `/admin` com 404 e o acesso é feito por túnel SSH; antes de qualquer exposição adicional, proteger o Spring Boot Admin (Basic Auth/sessão ou restrição de rede).
+A rota `admin` não passa pela validação de JWT do gateway porque o Spring Boot Admin usa sua própria sessão (formulário `/login`, credenciais em `ADMIN_MONITOR_USER`/`ADMIN_MONITOR_PASSWORD` no serviço `admin`). O gateway apenas remove o prefixo `/admin` e injeta `X-Forwarded-Prefix: /admin` para a UI e o login funcionarem sob o proxy; a UI e a API do admin respondem redirecionamento para `/login` sem sessão válida. Em produção o nginx sobrescreve `/admin` com 404 e o acesso é feito por túnel SSH para a porta `9091` (veja [`admin/README.md`](../admin/README.md)).
 
 ## Testes
 

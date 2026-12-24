@@ -74,6 +74,8 @@ services:
       - "127.0.0.1:9091:9091"
     environment:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-discover:8761/eureka/
+      ADMIN_MONITOR_USER: ${ADMIN_MONITOR_USER:-admin}
+      ADMIN_MONITOR_PASSWORD: ${ADMIN_MONITOR_PASSWORD:?ADMIN_MONITOR_PASSWORD obrigatória}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:9091/actuator/health"]
       interval: 20s
