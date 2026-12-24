@@ -1,17 +1,30 @@
 package com.edu.silva.study.services.impl
 
+import com.edu.silva.study.domain.dto.requests.SimulationAttemptRequestDTO
 import com.edu.silva.study.domain.dto.requests.SimulationGenerateRequestDTO
+import com.edu.silva.study.domain.dto.responses.SimulationAttemptResponseDTO
+import com.edu.silva.study.domain.dto.responses.SimulationDetailResponseDTO
 import com.edu.silva.study.domain.dto.responses.SimulationQuestionDTO
 import com.edu.silva.study.domain.dto.responses.SimulationResponseDTO
+import com.edu.silva.study.domain.dto.responses.SimulationSummaryResponseDTO
 import com.edu.silva.study.domain.entities.Notes
+import com.edu.silva.study.domain.entities.Simulation
+import com.edu.silva.study.domain.entities.SimulationAttempt
 import com.edu.silva.study.infra.ai.GroqQuizClient
 import com.edu.silva.study.infra.config.UserContext
+import com.edu.silva.study.infra.exceptions.EntityNotFoundException
 import com.edu.silva.study.infra.exceptions.InvalidRequestException
 import com.edu.silva.study.repositories.NotesRepository
+import com.edu.silva.study.repositories.SimulationAttemptRepository
+import com.edu.silva.study.repositories.SimulationRepository
 import com.edu.silva.study.services.SimulationService
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
@@ -19,6 +32,8 @@ import kotlin.math.min
 @Service
 class SimulationServiceImpl(
     private val notesRepository: NotesRepository,
+    private val simulationRepository: SimulationRepository,
+    private val attemptRepository: SimulationAttemptRepository,
     private val groq: GroqQuizClient,
     private val mapper: ObjectMapper
 ) : SimulationService {
@@ -35,8 +50,138 @@ class SimulationServiceImpl(
         val context = buildContext(notes)
         val prompt = buildPrompt(context, questionCount, difficulty)
         val raw = groq.generate(prompt)
-        return parseResponse(raw, questionCount)
+        val parsed = parseResponse(raw, questionCount)
+        val simulation = Simulation(
+            userId = userId,
+            title = parsed.title,
+            difficulty = difficulty,
+            questionCount = parsed.questions.size,
+            questionsJson = mapper.writeValueAsString(parsed.questions)
+        )
+        val saved = simulationRepository.saveAndFlush(simulation)
+        return SimulationResponseDTO(
+            id = saved.id,
+            title = saved.title,
+            questions = parsed.questions,
+            difficulty = saved.difficulty,
+            createdAt = saved.createdDate
+        )
     }
+
+    @Transactional(readOnly = true)
+    override fun findAll(page: Int, size: Int): Page<SimulationSummaryResponseDTO> {
+        val userId = UserContext.getUser()
+        val safePage = page.coerceAtLeast(0)
+        val safeSize = size.coerceIn(1, 100)
+        val pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdDate"))
+        val simulations = simulationRepository.findAllByUserId(userId, pageable)
+        val ids = simulations.content.mapNotNull { it.id }
+        val attempts = if (ids.isEmpty()) {
+            emptyList()
+        } else {
+            attemptRepository.findAllBySimulationIdInAndUserId(ids, userId)
+        }
+        val attemptsBySimulation = attempts.groupBy { it.simulation?.id }
+        return simulations.map { simulation ->
+            val list = attemptsBySimulation[simulation.id].orEmpty()
+            val last = list.maxByOrNull { it.submittedAt }
+            SimulationSummaryResponseDTO(
+                id = simulation.id!!,
+                title = simulation.title,
+                difficulty = simulation.difficulty,
+                questionCount = simulation.questionCount,
+                createdAt = simulation.createdDate,
+                attemptsCount = list.size.toLong(),
+                bestCorrect = list.maxOfOrNull { it.correct },
+                lastCorrect = last?.correct,
+                lastAttemptAt = last?.submittedAt
+            )
+        }
+    }
+
+    @Transactional(readOnly = true)
+    override fun findById(id: UUID?): SimulationDetailResponseDTO {
+        val userId = UserContext.getUser()
+        val simulation = findSimulationEntity(id, userId)
+        val attempts = attemptRepository
+            .findAllBySimulationIdAndUserIdOrderBySubmittedAtDesc(simulation.id!!, userId)
+            .map { it.toResponse(simulation.id!!) }
+        return SimulationDetailResponseDTO(
+            id = simulation.id!!,
+            title = simulation.title,
+            difficulty = simulation.difficulty,
+            questionCount = simulation.questionCount,
+            createdAt = simulation.createdDate,
+            questions = readQuestions(simulation.questionsJson),
+            attempts = attempts
+        )
+    }
+
+    @Transactional
+    override fun submitAttempt(
+        id: UUID?,
+        request: SimulationAttemptRequestDTO?
+    ): SimulationAttemptResponseDTO {
+        val userId = UserContext.getUser()
+        val simulation = findSimulationEntity(id, userId)
+        val questions = readQuestions(simulation.questionsJson)
+        val requestedAnswers = request?.answers ?: emptyList()
+        if (requestedAnswers.size > questions.size) {
+            throw InvalidRequestException("Answers count exceeds questions count")
+        }
+        requestedAnswers.forEachIndexed { index, answer ->
+            if (answer != null && (answer < 0 || answer >= questions[index].options.size)) {
+                throw InvalidRequestException("Invalid answer index")
+            }
+        }
+        val answers = List(questions.size) { index -> requestedAnswers.getOrNull(index) }
+        val correct = questions.indices.count { index -> answers[index] == questions[index].correctIndex }
+        val attempt = SimulationAttempt(
+            simulation = simulation,
+            userId = userId,
+            correct = correct,
+            total = questions.size,
+            answersJson = mapper.writeValueAsString(answers),
+            submittedAt = java.util.Date()
+        )
+        val saved = attemptRepository.saveAndFlush(attempt)
+        return saved.toResponse(simulation.id!!)
+    }
+
+    @Transactional
+    override fun delete(id: UUID?) {
+        val userId = UserContext.getUser()
+        val simulation = findSimulationEntity(id, userId)
+        simulationRepository.delete(simulation)
+    }
+
+    private fun findSimulationEntity(id: UUID?, userId: UUID): Simulation {
+        if (id == null) throw EntityNotFoundException("Simulation", id)
+        return simulationRepository.findByIdAndUserId(id, userId)
+            .orElseThrow { EntityNotFoundException("Simulation", id) }
+    }
+
+    private fun readQuestions(json: String): List<SimulationQuestionDTO> {
+        val node = runCatching { mapper.readTree(json) }.getOrNull()
+        if (node == null || !node.isArray) return emptyList()
+        return node.mapNotNull { parseQuestion(it) }
+    }
+
+    private fun readAnswers(json: String): List<Int?> {
+        val node = runCatching { mapper.readTree(json) }.getOrNull()
+        if (node == null || !node.isArray) return emptyList()
+        return node.map { if (it.isNull) null else it.asInt() }
+    }
+
+    private fun SimulationAttempt.toResponse(simulationId: UUID): SimulationAttemptResponseDTO =
+        SimulationAttemptResponseDTO(
+            id = id!!,
+            simulationId = simulationId,
+            correct = correct,
+            total = total,
+            answers = readAnswers(answersJson),
+            submittedAt = submittedAt
+        )
 
     private fun resolveNotes(userId: UUID, request: SimulationGenerateRequestDTO): List<Notes> {
         val noteIds = request.noteIds?.filterNotNull()?.toSet().orEmpty()
@@ -124,7 +269,12 @@ $context
             if (questions.size >= expected) break
         }
         if (questions.isEmpty()) throw InvalidRequestException("AI returned an invalid quiz format")
-        return SimulationResponseDTO(title = title.ifBlank { "Simulado" }, questions = questions)
+        return SimulationResponseDTO(
+            title = title.ifBlank { "Simulado" },
+            questions = questions,
+            difficulty = null,
+            createdAt = null
+        )
     }
 
     private fun parseQuestion(q: JsonNode): SimulationQuestionDTO? {
