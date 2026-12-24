@@ -1,24 +1,38 @@
 package com.edu.silva.study.services.impl
 
+import com.edu.silva.study.domain.dto.requests.SimulationAttemptRequestDTO
 import com.edu.silva.study.domain.dto.requests.SimulationGenerateRequestDTO
 import com.edu.silva.study.domain.entities.Notes
+import com.edu.silva.study.domain.entities.Simulation
+import com.edu.silva.study.domain.entities.SimulationAttempt
 import com.edu.silva.study.infra.ai.GroqQuizClient
 import com.edu.silva.study.infra.config.RequestTimeZone
 import com.edu.silva.study.infra.config.UserContext
+import com.edu.silva.study.infra.exceptions.EntityNotFoundException
 import com.edu.silva.study.infra.exceptions.InvalidRequestException
 import com.edu.silva.study.repositories.NotesRepository
+import com.edu.silva.study.repositories.SimulationAttemptRepository
+import com.edu.silva.study.repositories.SimulationRepository
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
 import org.mockito.Mockito
+import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
+import java.util.Date
+import java.util.Optional
 import java.util.UUID
 
 class SimulationServiceImplTest {
 
     private lateinit var notesRepository: NotesRepository
+    private lateinit var simulationRepository: SimulationRepository
+    private lateinit var attemptRepository: SimulationAttemptRepository
     private lateinit var groq: GroqQuizClient
     private lateinit var service: SimulationServiceImpl
     private lateinit var user: UUID
@@ -27,8 +41,21 @@ class SimulationServiceImplTest {
     @BeforeEach
     fun setUp() {
         notesRepository = Mockito.mock(NotesRepository::class.java)
+        simulationRepository = Mockito.mock(SimulationRepository::class.java)
+        attemptRepository = Mockito.mock(SimulationAttemptRepository::class.java)
         groq = Mockito.mock(GroqQuizClient::class.java)
-        service = SimulationServiceImpl(notesRepository, groq, ObjectMapper())
+        Mockito.`when`(simulationRepository.saveAndFlush(Mockito.any(Simulation::class.java))).thenAnswer { invocation ->
+            val simulation = invocation.arguments[0] as Simulation
+            if (simulation.id == null) simulation.id = UUID.randomUUID()
+            if (simulation.createdDate == null) simulation.createdDate = Date()
+            simulation
+        }
+        Mockito.`when`(attemptRepository.saveAndFlush(Mockito.any(SimulationAttempt::class.java))).thenAnswer { invocation ->
+            val attempt = invocation.arguments[0] as SimulationAttempt
+            if (attempt.id == null) attempt.id = UUID.randomUUID()
+            attempt
+        }
+        service = SimulationServiceImpl(notesRepository, simulationRepository, attemptRepository, groq, ObjectMapper())
         user = UUID.randomUUID()
         UserContext.setUser(user)
     }
@@ -335,4 +362,159 @@ class SimulationServiceImplTest {
         assertThat(capturedPrompt).contains("[...]")
         assertThat(capturedPrompt!!.length).isLessThan(13_500)
     }
+    @Test
+    fun `generate persists normalized simulation for the current user`() {
+        val noteId = UUID.randomUUID()
+        Mockito.`when`(notesRepository.findAllByUserIdAndIdIn(user, setOf(noteId))).thenReturn(listOf(note(id = noteId)))
+        stubGroq { quizJson(2, "Prova salva") }
+
+        val response = service.generate(
+            SimulationGenerateRequestDTO(noteIds = listOf(noteId), questionCount = 2, difficulty = "difícil")
+        )
+
+        assertThat(response.id).isNotNull
+        assertThat(response.difficulty).isEqualTo("hard")
+        assertThat(response.createdAt).isNotNull
+        val captor = ArgumentCaptor.forClass(Simulation::class.java)
+        Mockito.verify(simulationRepository).saveAndFlush(captor.capture())
+        val saved = captor.value
+        assertThat(saved.userId).isEqualTo(user)
+        assertThat(saved.title).isEqualTo("Prova salva")
+        assertThat(saved.difficulty).isEqualTo("hard")
+        assertThat(saved.questionCount).isEqualTo(2)
+        assertThat(saved.questionsJson).contains("Pergunta 1?").contains("correctIndex")
+    }
+
+    private fun stubStoredSimulation(
+        id: UUID = UUID.randomUUID(),
+        owner: UUID = user,
+        questions: Int = 2,
+        attempts: List<SimulationAttempt> = emptyList()
+    ): Simulation {
+        val questionsJson = (1..questions).joinToString(prefix = "[", postfix = "]") { index ->
+            """{"prompt":"Pergunta $index?","options":["A","B","C","D"],"correctIndex":${if (index == 1) 1 else 0}}"""
+        }
+        val simulation = Simulation(
+            id = id,
+            userId = owner,
+            title = "Simulado salvo",
+            difficulty = "medium",
+            questionCount = questions,
+            questionsJson = questionsJson
+        )
+        Mockito.`when`(simulationRepository.findByIdAndUserId(id, user)).thenReturn(Optional.of(simulation))
+        Mockito.`when`(attemptRepository.findAllBySimulationIdAndUserIdOrderBySubmittedAtDesc(id, user))
+            .thenReturn(attempts.sortedByDescending { it.submittedAt })
+        return simulation
+    }
+
+    @Test
+    fun `findAll returns attempts stats and clamps pagination`() {
+        val simulation = stubStoredSimulation(questions = 2)
+        val oldAttempt = SimulationAttempt(
+            id = UUID.randomUUID(), simulation = simulation, userId = user, correct = 0, total = 2,
+            answersJson = "[null,null]", submittedAt = Date(1_000)
+        )
+        val bestAttempt = SimulationAttempt(
+            id = UUID.randomUUID(), simulation = simulation, userId = user, correct = 2, total = 2,
+            answersJson = "[1,0]", submittedAt = Date(2_000)
+        )
+        val pageable = PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdDate"))
+        Mockito.`when`(simulationRepository.findAllByUserId(user, pageable))
+            .thenReturn(PageImpl(listOf(simulation)))
+        Mockito.`when`(attemptRepository.findAllBySimulationIdInAndUserId(listOf(simulation.id!!), user))
+            .thenReturn(listOf(oldAttempt, bestAttempt))
+
+        val page = service.findAll(-2, 500)
+
+        assertThat(page.content).hasSize(1)
+        val summary = page.content.single()
+        assertThat(summary.id).isEqualTo(simulation.id)
+        assertThat(summary.questionCount).isEqualTo(2)
+        assertThat(summary.attemptsCount).isEqualTo(2)
+        assertThat(summary.bestCorrect).isEqualTo(2)
+        assertThat(summary.lastCorrect).isEqualTo(2)
+        assertThat(summary.lastAttemptAt).isEqualTo(Date(2_000))
+    }
+
+    @Test
+    fun `findById returns questions and attempts for own simulation only`() {
+        val simulation = stubStoredSimulation(questions = 2)
+        val attempt = SimulationAttempt(
+            id = UUID.randomUUID(), simulation = simulation, userId = user, correct = 1, total = 2,
+            answersJson = "[1,null]", submittedAt = Date(3_000)
+        )
+        Mockito.`when`(attemptRepository.findAllBySimulationIdAndUserIdOrderBySubmittedAtDesc(simulation.id!!, user))
+            .thenReturn(listOf(attempt))
+        val detail = service.findById(simulation.id)
+
+        assertThat(detail.title).isEqualTo("Simulado salvo")
+        assertThat(detail.questions).hasSize(2)
+        assertThat(detail.attempts).singleElement().satisfies({
+            assertThat(it.correct).isEqualTo(1)
+            assertThat(it.answers).containsExactly(1, null)
+        })
+
+        val otherUser = UUID.randomUUID()
+        UserContext.setUser(otherUser)
+        assertThatThrownBy { service.findById(simulation.id) }
+            .isInstanceOf(EntityNotFoundException::class.java)
+    }
+
+    @Test
+    fun `submitAttempt computes score server side and stores padded answers`() {
+        val simulation = stubStoredSimulation(questions = 2)
+
+        val attempt = service.submitAttempt(
+            simulation.id,
+            SimulationAttemptRequestDTO(answers = listOf(1, null))
+        )
+
+        assertThat(attempt.correct).isEqualTo(1)
+        assertThat(attempt.total).isEqualTo(2)
+        assertThat(attempt.answers).containsExactly(1, null)
+        val captor = ArgumentCaptor.forClass(SimulationAttempt::class.java)
+        Mockito.verify(attemptRepository).saveAndFlush(captor.capture())
+        assertThat(captor.value.userId).isEqualTo(user)
+        assertThat(captor.value.simulation).isSameAs(simulation)
+        assertThat(captor.value.answersJson).isEqualTo("[1,null]")
+    }
+
+    @Test
+    fun `submitAttempt rejects too many or invalid answer indexes`() {
+        val simulation = stubStoredSimulation(questions = 2)
+
+        assertThatThrownBy {
+            service.submitAttempt(simulation.id, SimulationAttemptRequestDTO(answers = listOf(0, 0, 0)))
+        }.isInstanceOf(InvalidRequestException::class.java)
+            .hasMessage("Answers count exceeds questions count")
+
+        assertThatThrownBy {
+            service.submitAttempt(simulation.id, SimulationAttemptRequestDTO(answers = listOf(4, null)))
+        }.isInstanceOf(InvalidRequestException::class.java)
+            .hasMessage("Invalid answer index")
+
+        assertThatThrownBy {
+            service.submitAttempt(simulation.id, SimulationAttemptRequestDTO(answers = listOf(-1, null)))
+        }.isInstanceOf(InvalidRequestException::class.java)
+            .hasMessage("Invalid answer index")
+
+        Mockito.verify(attemptRepository, Mockito.never()).saveAndFlush(Mockito.any())
+    }
+
+    @Test
+    fun `delete removes only own simulation and rejects another user`() {
+        val simulation = stubStoredSimulation()
+        val otherUser = UUID.randomUUID()
+
+        UserContext.setUser(otherUser)
+        assertThatThrownBy { service.delete(simulation.id) }
+            .isInstanceOf(EntityNotFoundException::class.java)
+        Mockito.verify(simulationRepository, Mockito.never()).delete(Mockito.any())
+
+        UserContext.setUser(user)
+        service.delete(simulation.id)
+        Mockito.verify(simulationRepository).delete(simulation)
+    }
+
 }

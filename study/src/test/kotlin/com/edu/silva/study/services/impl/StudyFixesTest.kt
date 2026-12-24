@@ -52,7 +52,11 @@ class StudyFixesTest {
             }]}
         """.trimIndent()
         Mockito.`when`(groq.generate(anyString())).thenReturn(json)
-        val service = SimulationServiceImpl(notesRepository, groq, ObjectMapper())
+        val simulationRepository = Mockito.mock(com.edu.silva.study.repositories.SimulationRepository::class.java)
+        val attemptRepository = Mockito.mock(com.edu.silva.study.repositories.SimulationAttemptRepository::class.java)
+        Mockito.`when`(simulationRepository.saveAndFlush(Mockito.any(com.edu.silva.study.domain.entities.Simulation::class.java)))
+            .thenAnswer { it.arguments[0] }
+        val service = SimulationServiceImpl(notesRepository, simulationRepository, attemptRepository, groq, ObjectMapper())
 
         val response = service.generate(SimulationGenerateRequestDTO(noteIds = listOf(noteId)))
 

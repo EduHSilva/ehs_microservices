@@ -61,7 +61,7 @@ O áudio é referenciado por metadados de um arquivo já existente no Google Dri
   - `fileId` e `name`: obrigatórios, não vazios após `trim`, até 255 caracteres.
   - `mimeType`: normalizado para minúsculas (parâmetros após `;` ignorados); whitelist somente áudio: `audio/mpeg`, `audio/mp3`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, `audio/ogg`, `audio/wav`, `audio/x-wav`, `audio/webm`, `audio/aac`, `audio/flac`, `audio/x-flac`.
   - `sizeBytes`: inteiro > 0 e ≤ `FLASHCARD_AUDIO_MAX_SIZE_BYTES` (propriedade `study.flashcard-audio.max-size-bytes`; padrão `52428800` bytes = 50 MB).
-- LGPD: `db/lgpd_purge.sql` apaga também `flashcard_audios` do usuário (apenas metadados; arquivos externos não são tocados).
+- LGPD: `db/lgpd_purge.sql` apaga também `flashcard_audios`, `simulation_attempts` e `simulations` do usuário (apenas metadados de áudio; arquivos externos não são tocados).
 
 ### Revisão ABNT e extração de documentos
 
@@ -72,12 +72,16 @@ O áudio é referenciado por metadados de um arquivo já existente no Google Dri
 ### Simulado com IA
 
 - `POST /study/simulations/generate` — JSON `{ "folderIds": [...], "noteIds": [...], "questionCount": 5, "difficulty": "medium" }`. Resolve a união das notas do usuário (pastas e/ou ids), exige conteúdo não vazio, limita o contexto a 12.000 caracteres, `questionCount` para 1..20, dificuldade `easy`/`fácil`, `hard`/`difícil` (demais → `medium`).
-- Prompt em pt-BR (respeita o idioma da nota) pedindo exatamente N questões com 4 alternativas, `correctIndex` 0..3, explicação e título da nota; Groq com timeout conectar 10s/leitura 60s, `max_completion_tokens=1800`, temperatura 0.4 e fallback de modelo em 429/5xx. Resposta é limpa (fences/JSON extraído), validada (pelo menos uma questão; alternativas ≥ 2 com remapeamento de `correctIndex`); inválida → **400** `"AI returned an invalid quiz format"`. Nada é persistido.
+- Prompt em pt-BR (respeita o idioma da nota) pedindo exatamente N questões com 4 alternativas, `correctIndex` 0..3, explicação e título da nota; Groq com timeout conectar 10s/leitura 60s, `max_completion_tokens=1800`, temperatura 0.4 e fallback de modelo em 429/5xx. Resposta é limpa (fences/JSON extraído), validada (pelo menos uma questão; alternativas ≥ 2 com remapeamento de `correctIndex`); inválida → **400** `"AI returned an invalid quiz format"`. O simulado gerado é persistido (tabelas `simulations` e `simulation_attempts`) e a resposta inclui `id`, `difficulty` e `createdAt`.
+- `GET /study/simulations?page=0&size=20` — histórico do usuário (mais recentes primeiro; `page` mínimo 0 e `size` limitado a 1..100), com `attemptsCount`, `bestCorrect`, `lastCorrect` e `lastAttemptAt` de cada simulado.
+- `GET /study/simulations/{id}` — detalhe com questões e tentativas ordenadas da mais recente para a mais antiga. Simulado de outro usuário ou inexistente → **404**.
+- `POST /study/simulations/{id}/attempts` — JSON `{ "answers": [1, null, ...] }` com índices 0-based (nulo = em branco). Valida quantidade (não pode exceder o total de questões) e índice dentro das alternativas; completa respostas faltantes com nulo e calcula `correct`/`total` no servidor. Resposta traz a tentativa com `answers` normalizado.
+- `DELETE /study/simulations/{id}` — remove o simulado e suas tentativas (cascade), somente do próprio usuário.
 
 ## Limitações conhecidas
 
 - Ausência de rate limit nos endpoints de revisão/simulado.
-- Simulado sem histórico/tentativas persistidas; `Focus` sem delete.
+- `Focus` sem delete.
 - Áudio dos flashcards guarda apenas metadados de referência ao Drive: não há upload, storage nem proxy de bytes no backend (o player busca o arquivo direto no Drive do usuário).
 - Sem `GROQ_API_KEY`, o simulado responde erro amigável.
 
