@@ -9,7 +9,12 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 @OpenAPIDefinition(
-        info = @Info(title = "Finances API", version = "v1"),
+        info = @Info(
+                title = "Finances API",
+                version = "v1",
+                description = "API responsible for accounts, shares, transactions, imports, "
+                        + "recurrences, cards, goals and cashflow projections"
+        ),
         security = @SecurityRequirement(name = "bearerAuth")
 )
 @SecurityScheme(

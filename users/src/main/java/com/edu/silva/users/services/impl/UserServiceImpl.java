@@ -35,6 +35,7 @@ import com.google.api.client.json.gson.GsonFactory;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.transaction.Transactional;
 import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -71,6 +72,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Slf4j
 @Service
 public class UserServiceImpl implements UserService {
 
@@ -870,7 +872,7 @@ public class UserServiceImpl implements UserService {
                 return idToken.getPayload();
             }
         } catch (Exception e) {
-            System.out.println(e.getMessage());
+            log.debug("Google ID token verification failed: {}", e.getClass().getSimpleName());
         }
         return null;
     }

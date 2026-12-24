@@ -107,10 +107,10 @@ public class ChatService {
             if (ex.status() == 429) {
                 fail(emitter, "O limite do provedor de IA foi atingido. Tente novamente mais tarde.");
             } else if (ex.status() == 401 || ex.status() == 403) {
-                log.error("assistant groq auth failed: {}", ex.getMessage());
+                log.error("assistant groq auth failed: status={}", ex.status());
                 fail(emitter, "O assistente está com a configuração do provedor inválida.");
             } else {
-                log.warn("assistant groq failed: status={} message={}", ex.status(), ex.getMessage());
+                log.warn("assistant groq failed: status={}", ex.status());
                 fail(emitter, "Não consegui falar com o provedor de IA agora.");
             }
         } catch (Exception ex) {
