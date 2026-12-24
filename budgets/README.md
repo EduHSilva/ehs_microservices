@@ -67,7 +67,7 @@ Serviço do produto EHS Orçamentos: clientes, orçamentos com itens, aprovaçã
 
 ## Banco e testes
 
-Banco `budgets` com migrações Flyway. Testes:
+Banco `budgets` com migrações Flyway (`V1__init.sql`, `V2__payment.sql`, `V3__backfill_approval_token.sql` — gera `approval_token` nos orçamentos antigos que ainda estavam com o token nulo). Testes:
 
 ```bash
 mvn -pl budgets -am test
