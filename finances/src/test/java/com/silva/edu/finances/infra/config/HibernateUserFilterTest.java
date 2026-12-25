@@ -146,6 +146,48 @@ class HibernateUserFilterTest {
         verify(entityManager, never()).unwrap(any());
     }
 
+    @Test
+    void parsesRolesHeaderAndMakesAdminAvailableDuringRequest() throws ServletException, IOException {
+        UUID userId = UUID.randomUUID();
+        when(request.getRequestURI()).thenReturn("/accounts");
+        when(request.getHeader("X-User-ID")).thenReturn(userId.toString());
+        when(request.getHeader("X-User-Roles")).thenReturn("FINANCES, admin");
+        when(entityManager.unwrap(Session.class)).thenReturn(session);
+        when(session.enableFilter("userFilter")).thenReturn(hibernateFilter);
+        when(hibernateFilter.setParameter("userId", userId)).thenReturn(hibernateFilter);
+        doAnswer(invocation -> {
+            assertThat(UserContext.getUser()).isEqualTo(userId);
+            assertThat(UserContext.isAdmin()).isTrue();
+            assertThat(UserContext.getRoles()).containsExactlyInAnyOrder("FINANCES", "ADMIN");
+            return null;
+        }).when(chain).doFilter(request, response);
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(UserContext.getRoles()).isEmpty();
+        assertThat(UserContext.isAdmin()).isFalse();
+    }
+
+    @Test
+    void leavesRolesEmptyWhenHeaderIsMissing() throws ServletException, IOException {
+        UUID userId = UUID.randomUUID();
+        when(request.getRequestURI()).thenReturn("/accounts");
+        when(request.getHeader("X-User-ID")).thenReturn(userId.toString());
+        when(request.getHeader("X-User-Roles")).thenReturn(null);
+        when(entityManager.unwrap(Session.class)).thenReturn(session);
+        when(session.enableFilter("userFilter")).thenReturn(hibernateFilter);
+        when(hibernateFilter.setParameter("userId", userId)).thenReturn(hibernateFilter);
+        doAnswer(invocation -> {
+            assertThat(UserContext.isAdmin()).isFalse();
+            assertThat(UserContext.getRoles()).isEmpty();
+            return null;
+        }).when(chain).doFilter(request, response);
+
+        filter.doFilter(request, response, chain);
+
+        verify(chain).doFilter(request, response);
+    }
+
     private HttpServletRequest mockRequest(String uri) {
         HttpServletRequest req = mock(HttpServletRequest.class);
         when(req.getRequestURI()).thenReturn(uri);

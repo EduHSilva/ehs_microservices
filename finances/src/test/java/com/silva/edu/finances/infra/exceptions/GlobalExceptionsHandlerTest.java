@@ -92,4 +92,32 @@ class GlobalExceptionsHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
         assertThat(response.getBody().getMessage()).isEqualTo("Internal server error");
     }
+
+    @Test
+    void mapsPlanLimitExceededTo402WithContractBody() {
+        ResponseEntity<com.silva.edu.finances.domain.dtos.response.PlanLimitExceededResponse> response =
+                handler.handlePlanLimitExceeded(new CustomExceptions.PlanLimitExceededException(
+                        "accountsPf", 1, 1L, "Limite de contas PF atingido"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYMENT_REQUIRED);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("PLAN_LIMIT_EXCEEDED");
+        assertThat(response.getBody().feature()).isEqualTo("accountsPf");
+        assertThat(response.getBody().limit()).isEqualTo(1);
+        assertThat(response.getBody().current()).isEqualTo(1L);
+        assertThat(response.getBody().message()).isEqualTo("Limite de contas PF atingido");
+    }
+
+    @Test
+    void mapsBooleanFeaturePlanLimitTo402WithZeroLimitAndNullCurrent() {
+        ResponseEntity<com.silva.edu.finances.domain.dtos.response.PlanLimitExceededResponse> response =
+                handler.handlePlanLimitExceeded(new CustomExceptions.PlanLimitExceededException(
+                        "transfers", 0, null, "Transferências apenas no plano pago"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYMENT_REQUIRED);
+        assertThat(response.getBody().feature()).isEqualTo("transfers");
+        assertThat(response.getBody().limit()).isZero();
+        assertThat(response.getBody().current()).isNull();
+        assertThat(response.getBody().code()).isEqualTo("PLAN_LIMIT_EXCEEDED");
+    }
 }

@@ -10,26 +10,49 @@ Serviço do produto EHS Finanças. Todas as rotas abaixo ficam sob `/finances` n
   - `SPRING_DATASOURCE_*`, `SPRING_RABBITMQ_HOST/PORT/USERNAME/PASSWORD` (timeout de conexão 3s).
   - `FINANCES_NOTIFICATIONS_ENABLED` (padrão `true`) e `NOTIFICATIONS_QUEUE` (padrão `default.notifications`).
   - `FINANCES_INVITE_TTL_HOURS` (padrão `168`), `FINANCES_INVITE_PATH` (padrão `/app/finances/?invite=`) e `SERVER_URL` (base do link; `finances.invite.url-base`).
-  - `USERS_SERVICE_URL` e `INTERNAL_TOKEN` para consultar perfis internos do `users` (`/internal/profiles`) nos convites.
-  - `finances.internal-token` (`INTERNAL_TOKEN`) para os endpoints internos consumidos pelo `assistant`.
+  - `USERS_SERVICE_URL` e `INTERNAL_TOKEN` para consultar perfis internos do `users` (`/internal/profiles`) nos convites e para os endpoints internos consumidos pelo `assistant`.
+  - `PAYMENTS_SERVICE_URL` (padrão `http://localhost:8282`; compose `http://payments:8282`) e `INTERNAL_TOKEN` (header `X-Internal-Token`) para o cliente de entitlements (`GET /internal/entitlements?userId=`). Sem `INTERNAL_TOKEN`/URL configurada, ou com o `payments` indisponível sem cache, o `finances` opera em FREE sem falhar o boot nem as rotas.
+  - Cliente de entitlements (em memória por instância, sem Redis): `FINANCES_ENTITLEMENTS_REQUEST_TIMEOUT` (padrão `3s`), `FINANCES_ENTITLEMENTS_CACHE_TTL` (padrão `60s`), `FINANCES_ENTITLEMENTS_STALE_TTL` (padrão `24h`) e `FINANCES_ENTITLEMENTS_MAX_ENTRIES` (padrão `10000`, evicção LRU).
 - Enums: `FinancialAccountType` (`PF`, `PJ`); `TransactionEntryType` (`NORMAL`, `CARD`, `TRANSFER`, `INVOICE_PAYMENT`); `TransactionStatus` (`OK`, `PENDING`, `REVIEW`, `DELAY`, `DELETED`); `RecurrenceStatus` (`ACTIVE`, `PENDING`, `INACTIVE`, `PAYED`, `DELETED`); `RecurrenceType` (`INSTALLMENT`, `MONTH`); `GoalMode` (`FIXED`, `PERCENT_INCOME`); `CategoryClassification` (`ESSENTIAL`, `RECREATION`, `INVESTMENT`); `CategoryStatus` (`ACTIVE`, `DELETED`); `AccountMemberStatus` (`PENDING`, `ACTIVE`, `DECLINED`, `REVOKED`, `EXPIRED`); `CardStatus` (`ACTIVE`, `DELETED`); `InvoiceStatus` (`OPEN`, `PARTIAL`, `PAID`).
+
+## Assinaturas e limites do plano (Finanças)
+
+O plano do Finanças (`FREE`/`PAY`) vem do `payments` via `GET /internal/entitlements?userId=` com header `X-Internal-Token` (contrato `FINANCES`: features `memberInvites`, `transfers`, `statementImport`, `unlimitedAccounts`, `unlimitedCards`; limites `accountsPf=1`, `accountsPj=1`, `cardsPerAccount=1` no FREE; no PAY features `true` e limites `null` = ilimitado). A resposta é consumida por um cliente reutilizável do módulo `common` (`CachingEntitlementsClient`/`Entitlements`/`EntitlementsClientConfig`):
+
+- **Cache/resiliência:** cache curto por usuário (`FINANCES_ENTITLEMENTS_CACHE_TTL`, padrão 60 s) com limite de entradas (LRU); em falha/timeout/HTTP inválido do `payments`, usa o último valor conhecido em cache por até `FINANCES_ENTITLEMENTS_STALE_TTL` (padrão 24 h); passado isso — ou se o usuário nunca foi consultado — trata como **FREE**. Timeout curto padrão de 3 s. Tokens e payloads não são logados.
+- **ADMIN:** o gateway injeta `X-User-ID` e `X-User-Roles` (CSV); o `finances` lê as roles no `UserContext` e a role `ADMIN` passa por todos os gates **sem consultar o `payments`**.
+- **Bloqueio:** todas as ações abaixo retornam **HTTP 402** com corpo próprio (fora do envelope `DefaultResponse`), sempre com `message` amigável em pt-BR:
+  ```json
+  {"code":"PLAN_LIMIT_EXCEEDED","feature":"accountsPf","limit":1,"current":1,"message":"Seu plano atual permite no máximo 1 conta PF. Faça upgrade para criar mais contas."}
+  ```
+  Para features booleanas (`memberInvites`, `transfers`, `statementImport`) o corpo usa consistentemente `limit: 0` e `current: null` (sem contador). Nos limites numéricos (`accountsPf`, `accountsPj`, `cardsPerAccount`), `limit` é o teto do plano e `current` a contagem atual que motivou o bloqueio.
+
+| Ação bloqueada | Feature/limite no 402 | Contagem e usuário cujo plano decide |
+| --- | --- | --- |
+| `POST /finances/accounts` | `accountsPf` ou `accountsPj` (respeita `unlimitedAccounts`) | Contas persistidas do **usuário autenticado/dono** por tipo (`PF`/`PJ`). O domínio de conta não tem status/soft delete, então todas as contas do dono daquele tipo contam (inclusive a conta PF padrão `PF-<userId>` quando já existe); contas de membros não contam para o membro. |
+| `POST /finances/cards` | `cardsPerAccount` (respeita `unlimitedCards`) | Cartões `ACTIVE` da conta (`DELETED` não contam). O plano é sempre do **dono da conta**, mesmo quando um membro `ACTIVE` cria o cartão. |
+| `POST /finances/accounts/{id}/members` e `.../resend` | `memberInvites` | Plano do **dono da conta**; `invite` e `resend` são bloqueados no FREE. O aceite/recusa de convites recebidos (`/account-invites/**`) continua disponível ao convidado independentemente do plano. |
+| `POST /finances/transfers` | `transfers` | Plano do **dono da conta de origem** (`fromAccountId`), não do destino nem do membro chamador. |
+| `POST /finances/transactions/import/preview` e `/import/confirm` | `statementImport` | Plano do **dono da conta** informada (`accountService.ownerOf(accountId)`). |
+
+Leitura, edição, exclusão, listagem e demais fluxos do que já existe **não** são bloqueados pelo plano. A validação de acesso à conta (404/403) continua acontecendo antes do gate.
 
 ## Contas e compartilhamento
 
 - `GET /finances/accounts` — retorna as contas em que o usuário é `OWNER` e as contas de membros com status `ACTIVE` (campo `role`: `OWNER`/`MEMBER`), incluindo `id`, `name`, `type`, `openingBalance`, saldo atual (`balance`) e `currency` (`BRL`). Cria automaticamente a conta PF padrão (`id="PF-<userId>"`, nome `Conta pessoal`, saldo inicial 0) e, na primeira execução, migra transações/recorrências legadas sem `accountId` (transações legadas vinculadas a recorrência herdam a direção de entrada/saída).
-- `POST /finances/accounts` — cria conta (`name` até 120, `type` `PF`/`PJ`, `openingBalance` ≥ 0). O dono recebe `role=OWNER`.
+- `POST /finances/accounts` — cria conta (`name` até 120, `type` `PF`/`PJ`, `openingBalance` ≥ 0). O dono recebe `role=OWNER`. No FREE o dono pode ter no máximo 1 conta PF e 1 conta PJ (acima disso → **402** `PLAN_LIMIT_EXCEEDED`; ver seção de assinaturas); criação por usuário `ADMIN` passa sem consultar o `payments`.
 - `GET /finances/accounts/{accountId}` — detalhe; `PUT /finances/accounts/{accountId}` — edita nome/saldo inicial, **somente dono**. Acesso a conta alheia sem vínculo ativo resulta em **404**.
 - Transações, recorrências, cartões, metas, transferências e dashboard aceitam/validam `accountId` (string até 80); omitir `accountId` em fluxos legados de transação/recorrência usa a conta PF padrão. Categorias visíveis incluem as de todos os usuários ligados às contas compartilhadas (`visibleUserIds`), mas editar/excluir categoria continua restrito ao dono dela.
 
 ### Membros e convites
 
-- `GET /finances/accounts/{accountId}/members` — lista dono e membros (qualquer usuário com acesso à conta).
-- `POST /finances/accounts/{accountId}/members` — **somente dono**. Corpo `{ "email": "..." }`. O e-mail é normalizado; não pode ser o do dono nem duplicar vínculo ativo; se a conta já houve vínculo pendente/expirado, é reutilizado. O perfil existente no `users` é consultado para preencher nome/`userId`; e-mails sem conta podem ser convidados e vinculados no aceite.
-- `POST /finances/accounts/{accountId}/members/{memberId}/resend` — reenvia convite `PENDING`/`EXPIRED` (somente dono).
+- `GET /finances/accounts/{accountId}/members` — **somente dono** (lista o dono e os membros `PENDING`/`ACTIVE` da conta). Membro `ACTIVE` recebe **403** (`Only the account owner can manage members`); usuário sem acesso à conta continua recebendo **404**.
+- `POST /finances/accounts/{accountId}/members` — **somente dono** e sujeito ao plano do dono (`memberInvites`; FREE → **402**). Corpo `{ "email": "..." }`. O e-mail é normalizado; não pode ser o do dono nem duplicar vínculo ativo; se a conta já houve vínculo pendente/expirado, é reutilizado. O perfil existente no `users` é consultado para preencher nome/`userId`; e-mails sem conta podem ser convidados e vinculados no aceite.
+- `POST /finances/accounts/{accountId}/members/{memberId}/resend` — reenvia convite `PENDING`/`EXPIRED` (somente dono; sujeito ao mesmo gate `memberInvites` do plano do dono).
 - `DELETE /finances/accounts/{accountId}/members/{memberId}` — revoga convite `PENDING` ou acesso `ACTIVE`; membro ativo removido recebe e-mail de remoção (somente dono).
 - `GET /finances/account-invites` — convites pendentes do usuário (combina por `userId` e por e-mail normalizado; expira vencidos em UTC).
 - `POST /finances/account-invites/accept` e `/decline` — corpo `{ "token": "..." }` (até 64 caracteres).
-- `POST /finances/account-invites/{inviteId}/accept` e `/decline` — aceite/recusa por id (usado pelo app quando o convite chega sem token no link). O aceite valida que o convite pertence ao usuário/e-mail autenticado.
+- `POST /finances/account-invites/{inviteId}/accept` e `/decline` — aceite/recusa por id (usado pelo app quando o convite chega sem token no link). O aceite valida que o convite pertence ao usuário/e-mail autenticado. Esses fluxos do convidado **não** passam pelo gate de plano do dono (o convidado continua aceitando/recusando no FREE).
 
 Convite: token aleatório de 48 hex, validade em horas (`FINANCES_INVITE_TTL_HOURS`, padrão 168), persistido no banco com status; e-mails via RabbitMQ (`FINANCES_ACCOUNT_INVITE` com botão `SERVER_URL` + `FINANCES_INVITE_PATH` + token; `FINANCES_ACCOUNT_REMOVED` sem botão). Falhas do broker/serialização são absorvidas para não quebrar a operação. Respostas: `AccountMembersResponse` (conta, dono, lista de membros), `AccountMemberResponse` (`id`, `accountId`, `email`, `name`, `userId`, `status`, `expiresAt`, `acceptedAt`, `createdAt`, `token` — token só é devolvido ao dono para convite pendente), `IncomingAccountInviteResponse`.
 
@@ -52,7 +75,7 @@ Convite: token aleatório de 48 hex, validade em horas (`FINANCES_INVITE_TTL_HOU
 
 Prévia e confirmação recebem `accountId`, `source` e até 1.000 linhas já interpretadas pelo cliente. Cada linha contém `description`, `amount` positivo, `income`, `date` (`YYYY-MM-DD`), `categoryId` opcional e `sourceTransactionId` opcional. O servidor valida os campos, cria uma chave SHA-256 por conta e referência (ou, sem referência, por data/valor/direção/descrição normalizada), e retorna duplicatas na prévia. A confirmação ignora chaves repetidas e salva as novas transações com status `REVIEW`, preservando descrição original e categoria opcional. A revisão recebe `{ "approved": true, "categoryId": "..." }` para validar e efetivar; com `approved: false`, descarta o lançamento.
 
-O arquivo original não é armazenado e o serviço não registra conteúdo das linhas em logs. A chave de fallback pode colidir em duas operações legítimas com mesma data, valor, direção e descrição; bancos que fornecem identificador estável devem enviá-lo em `sourceTransactionId`. O endpoint recebe linhas já interpretadas pelo web; não recebe multipart nem converte CSV/OFX no servidor. O log de auditoria registra eventos (`IMPORT_PREVIEW`, `IMPORT_CONFIRM`, `REVIEW_APPROVED`/etc.) sem gravar valores ou descrições; o histórico continua consultável para transações descartadas (o endpoint ignora o `@SQLRestriction` somente nessa leitura e mantém a validação de acesso à conta).
+Prévia e confirmação são bloqueadas no FREE (**402** `statementImport`, plano do dono da conta); revisão e auditoria de importações existentes não são bloqueadas. O arquivo original não é armazenado e o serviço não registra conteúdo das linhas em logs. A chave de fallback pode colidir em duas operações legítimas com mesma data, valor, direção e descrição; bancos que fornecem identificador estável devem enviá-lo em `sourceTransactionId`. O endpoint recebe linhas já interpretadas pelo web; não recebe multipart nem converte CSV/OFX no servidor. O log de auditoria registra eventos (`IMPORT_PREVIEW`, `IMPORT_CONFIRM`, `REVIEW_APPROVED`/etc.) sem gravar valores ou descrições; o histórico continua consultável para transações descartadas (o endpoint ignora o `@SQLRestriction` somente nessa leitura e mantém a validação de acesso à conta).
 
 ## Recorrências
 
@@ -65,12 +88,12 @@ O arquivo original não é armazenado e o serviço não registra conteúdo das l
 
 - `POST /finances/transfers`, `GET /finances/transfers/{transferId}`, `PUT /finances/transfers/{transferId}`, `DELETE /finances/transfers/{transferId}`.
 - Corpo: `fromAccountId`/`toAccountId` (opcionais em legado, até 80), `value` ≥ 0,01, `date` (`LocalDate`), `title` até 255. Contas precisam ser diferentes, ambas acessíveis e em BRL.
-- Cria um par de transações `TRANSFER` com o mesmo `transferId` aleatório: saída (`income=false`) na origem e entrada (`income=true`) no destino, ambas `OK`. `PUT`/`DELETE` atualizam/apagam ambos os lados; `GET` valida exatamente duas pernas `OK` e acesso às contas. Resposta `TransferResponse`: `transferId`, `fromAccountId`, `toAccountId`, `value`, `date`, `title`, `status`, ids das transações de saída/entrada.
+- Cria um par de transações `TRANSFER` com o mesmo `transferId` aleatório: saída (`income=false`) na origem e entrada (`income=true`) no destino, ambas `OK`. `POST` no FREE → **402** `transfers` (feature `transfers`), decidido pelo plano do dono da conta de origem; `PUT`/`DELETE`/`GET` de transferências existentes não são bloqueados. `PUT`/`DELETE` atualizam/apagam ambos os lados; `GET` valida exatamente duas pernas `OK` e acesso às contas. Resposta `TransferResponse`: `transferId`, `fromAccountId`, `toAccountId`, `value`, `date`, `title`, `status`, ids das transações de saída/entrada.
 
 ## Cartões e faturas
 
 - `GET /finances/cards?accountId=`, `GET /finances/cards/{cardId}`, `POST /finances/cards`, `PUT /finances/cards/{cardId}`, `DELETE /finances/cards/{cardId}`.
-- `POST /finances/cards`: `accountId`, `name` obrigatório, `cardLimit` ≥ 0 opcional, `closingDay` e `dueDay` (1..31), `initialBalance` ≥ 0 opcional — gera despesa `CARD` confirmada de "Saldo inicial do cartão" para a data atual.
+- `POST /finances/cards`: `accountId`, `name` obrigatório, `cardLimit` ≥ 0 opcional, `closingDay` e `dueDay` (1..31), `initialBalance` ≥ 0 opcional — gera despesa `CARD` confirmada de "Saldo inicial do cartão" para a data atual. No FREE a conta pode ter no máximo 1 cartão `ACTIVE` (acima disso → **402** `cardsPerAccount`, plano do dono da conta; cartões `DELETED` não contam). Leitura/edição/exclusão de cartões existentes não são bloqueadas.
 - `GET /finances/cards/{cardId}/invoices`; `POST /finances/cards/{cardId}/invoices/{invoiceMonth}/payments`; `DELETE /finances/cards/{cardId}/invoices/{invoiceMonth}/payments/{paymentId}`.
 - Compras no cartão são despesas (`CARD`) e compõem a fatura pelo ciclo (`closingDay`/`dueDay`); faturas têm status `OPEN`, `PARTIAL` ou `PAID`. Pagamento exige `value` > 0, data não futura, valor ≤ saldo restante (e > 0), não pode haver compras de cartão pendentes no ciclo, e cria transação `INVOICE_PAYMENT`. Alterar ciclo é bloqueado se houver pagamentos ativos na fatura; excluir cartão é bloqueado se houver recorrência ativa vinculada ou saldo de fatura em aberto. Somente o dono da conta gerencia cartões.
 
@@ -112,4 +135,4 @@ Usados pelo serviço `assistant` (somente leitura), autenticados por `X-Internal
 
 - `GET /finances/ping` → `pong`.
 - Banco `finances` com migrações Flyway; a purga LGPD apaga membros, contas, transações, recorrências, cartões, metas, categorias, auditoria de importação e preferências (com trava para conta compartilhada com membro ativo).
-- Testes: `mvn -pl finances -am test`.
+- Testes: `mvn -pl finances -am test` (não dependem de um `payments` real; o cliente de entitlements é testado no `common` com `HttpServer` local e os gates com cliente mockado).

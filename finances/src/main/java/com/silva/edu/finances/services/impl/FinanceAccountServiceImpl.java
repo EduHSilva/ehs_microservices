@@ -10,6 +10,7 @@ import com.silva.edu.finances.domain.enums.AccountMemberStatus;
 import com.silva.edu.finances.domain.enums.FinancialAccountType;
 import com.silva.edu.finances.infra.config.UserContext;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.FinanceAccountMemberRepository;
 import com.silva.edu.finances.repositories.FinanceAccountRepository;
 import com.silva.edu.finances.repositories.TransactionRepository;
@@ -36,13 +37,16 @@ public class FinanceAccountServiceImpl implements FinanceAccountService {
     private final FinanceAccountMemberRepository members;
     private final TransactionRepository transactions;
     private final RecurrenceRepository recurrences;
+    private final FinancesPlanGate planGate;
 
     public FinanceAccountServiceImpl(FinanceAccountRepository accounts, FinanceAccountMemberRepository members,
-                                     TransactionRepository transactions, RecurrenceRepository recurrences) {
+                                     TransactionRepository transactions, RecurrenceRepository recurrences,
+                                     FinancesPlanGate planGate) {
         this.accounts = accounts;
         this.members = members;
         this.transactions = transactions;
         this.recurrences = recurrences;
+        this.planGate = planGate;
     }
     @Override
     public List<FinanceAccountResponse> listMine() {
@@ -61,6 +65,8 @@ public class FinanceAccountServiceImpl implements FinanceAccountService {
     }
     @Override public FinanceAccountResponse create(CreateFinanceAccountRequest request) {
         UUID user = UserContext.getUser();
+        long ownedByType = accounts.countByOwnerIdAndType(user, request.type());
+        planGate.requireAccountCreation(user, request.type(), ownedByType);
         FinanceAccount account = new FinanceAccount();
         account.setId(UUID.randomUUID().toString()); account.setOwnerId(user);
         account.setName(request.name().trim()); account.setType(request.type());

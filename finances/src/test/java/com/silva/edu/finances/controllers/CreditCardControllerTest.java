@@ -235,4 +235,25 @@ class CreditCardControllerTest {
 
         verify(service).deletePayment(cardId, "2026-11", paymentId);
     }
+
+    @Test
+    void returns402PlanLimitExceededWhenCreatingCardAbovePlanLimit() {
+        when(service.create(any(AddCreditCardRequest.class)))
+                .thenThrow(new CustomExceptions.PlanLimitExceededException(
+                        "cardsPerAccount", 1, 1L, "Seu plano atual permite no máximo 1 cartão ativo por conta."));
+
+        client.post().uri("/cards")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"accountId":"ACC-1","name":"Cartão","cardLimit":1000,"closingDay":10,"dueDay":20}
+                        """)
+                .exchange()
+                .expectStatus().isEqualTo(org.springframework.http.HttpStatus.PAYMENT_REQUIRED)
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("PLAN_LIMIT_EXCEEDED")
+                .jsonPath("$.feature").isEqualTo("cardsPerAccount")
+                .jsonPath("$.limit").isEqualTo(1)
+                .jsonPath("$.current").isEqualTo(1)
+                .jsonPath("$.message").isEqualTo("Seu plano atual permite no máximo 1 cartão ativo por conta.");
+    }
 }

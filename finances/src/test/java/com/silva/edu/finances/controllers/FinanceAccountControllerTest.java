@@ -158,4 +158,25 @@ class FinanceAccountControllerTest {
                 .expectBody()
                 .jsonPath("$.message").isEqualTo("Only the account owner can edit the account");
     }
+
+    @Test
+    void returns402PlanLimitExceededWhenCreatingAccountAbovePlanLimit() {
+        when(service.create(any(CreateFinanceAccountRequest.class)))
+                .thenThrow(new CustomExceptions.PlanLimitExceededException(
+                        "accountsPf", 1, 1L, "Seu plano atual permite no máximo 1 conta PF."));
+
+        client.post().uri("/accounts")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"name":"Pessoal","type":"PF","openingBalance":0}
+                        """)
+                .exchange()
+                .expectStatus().isEqualTo(org.springframework.http.HttpStatus.PAYMENT_REQUIRED)
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("PLAN_LIMIT_EXCEEDED")
+                .jsonPath("$.feature").isEqualTo("accountsPf")
+                .jsonPath("$.limit").isEqualTo(1)
+                .jsonPath("$.current").isEqualTo(1)
+                .jsonPath("$.message").isEqualTo("Seu plano atual permite no máximo 1 conta PF.");
+    }
 }

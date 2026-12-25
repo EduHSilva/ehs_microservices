@@ -11,6 +11,7 @@ import com.silva.edu.finances.domain.enums.AccountMemberStatus;
 import com.silva.edu.finances.domain.enums.FinancialAccountType;
 import com.silva.edu.finances.infra.config.UserContext;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.FinanceAccountMemberRepository;
 import com.silva.edu.finances.repositories.FinanceAccountRepository;
 import com.silva.edu.finances.repositories.RecurrenceRepository;
@@ -41,9 +42,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -60,6 +63,9 @@ class FinanceAccountServiceImplTest {
 
     @Mock
     private RecurrenceRepository recurrences;
+
+    @Mock
+    private FinancesPlanGate planGate;
 
     @InjectMocks
     private FinanceAccountServiceImpl service;
@@ -127,6 +133,38 @@ class FinanceAccountServiceImplTest {
     }
 
     @Test
+    void createChecksOwnerAccountsCountByTypeAndPropagatesPlanLimitExceeded() {
+        UserContext.setUser(userId);
+        when(accounts.countByOwnerIdAndType(userId, FinancialAccountType.PJ)).thenReturn(1L);
+        doThrow(new CustomExceptions.PlanLimitExceededException(
+                FinancesPlanGate.LIMIT_ACCOUNTS_PJ, 1, 1L, "blocked"))
+                .when(planGate).requireAccountCreation(userId, FinancialAccountType.PJ, 1L);
+
+        assertThatThrownBy(() -> service.create(new CreateFinanceAccountRequest(
+                "Empresa", FinancialAccountType.PJ, BigDecimal.ZERO)))
+                .isInstanceOf(CustomExceptions.PlanLimitExceededException.class)
+                .hasMessage("blocked");
+
+        verify(accounts).countByOwnerIdAndType(userId, FinancialAccountType.PJ);
+        verify(planGate).requireAccountCreation(userId, FinancialAccountType.PJ, 1L);
+        verify(accounts, never()).save(any());
+        verifyNoInteractions(transactions);
+    }
+
+    @Test
+    void createAllowsWhenCurrentOwnedAccountsBelowLimit() {
+        UserContext.setUser(userId);
+        when(accounts.countByOwnerIdAndType(userId, FinancialAccountType.PF)).thenReturn(0L);
+        when(accounts.save(any(FinanceAccount.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(transactions.sumNetByAccountAndUser(anyString(), eq(userId), any(Date.class))).thenReturn(null);
+
+        service.create(new CreateFinanceAccountRequest("Pessoal", FinancialAccountType.PF, BigDecimal.ZERO));
+
+        verify(planGate).requireAccountCreation(userId, FinancialAccountType.PF, 0L);
+        verify(accounts).save(any(FinanceAccount.class));
+    }
+
+    @Test
     void createTrimsNameUsesBrlAndOwnerRole() {
         UserContext.setUser(userId);
         when(accounts.save(any(FinanceAccount.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -167,6 +205,7 @@ class FinanceAccountServiceImplTest {
         assertThat(response.name()).isEqualTo("Nova");
         assertThat(response.balance()).isEqualByComparingTo(BigDecimal.valueOf(510));
         verify(accounts).save(owned);
+        verifyNoInteractions(planGate);
     }
 
     @Test
