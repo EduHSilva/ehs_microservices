@@ -49,6 +49,8 @@ class BudgetServiceImplPublicLinkTest {
     private TenantFilter tenantFilter;
     @Mock
     private PaymentsClient paymentsClient;
+    @Mock
+    private BudgetFinanceSyncService financeSyncService;
 
     private BudgetServiceImpl service;
     private UUID userId;
@@ -60,7 +62,7 @@ class BudgetServiceImplPublicLinkTest {
     @BeforeEach
     void setUp() {
         service = new BudgetServiceImpl(
-                repository, clientRepository, tenantFilter, paymentsClient,
+                repository, clientRepository, tenantFilter, paymentsClient, financeSyncService,
                 "https://app.example.com", "/app/budgets/approval/", 30);
         userId = UUID.randomUUID();
         budgetId = UUID.randomUUID();
@@ -111,7 +113,7 @@ class BudgetServiceImplPublicLinkTest {
     @Test
     void shouldUseConfiguredFallbackTtlWhenValidateIsNotPositive() {
         BudgetServiceImpl customService = new BudgetServiceImpl(
-                repository, clientRepository, tenantFilter, paymentsClient,
+                repository, clientRepository, tenantFilter, paymentsClient, financeSyncService,
                 "https://app.example.com", "/app/budgets/approval/", 3);
         NewBudgetRequestDTO request = new NewBudgetRequestDTO(
                 "Proposta", clientId, 0, "Descrição",

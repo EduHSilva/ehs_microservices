@@ -29,6 +29,11 @@ public class GlobalExceptionsHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new DefaultResponse<Void>("Invalid request"));
     }
 
+    @ExceptionHandler(CustomExceptions.BadRequestException.class)
+    public ResponseEntity<@NonNull DefaultResponse<Void>> handleBadRequest(CustomExceptions.BadRequestException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new DefaultResponse<Void>(ex.getMessage()));
+    }
+
     @ExceptionHandler(CustomExceptions.ForbiddenException.class)
     public ResponseEntity<@NonNull DefaultResponse<Void>> handleForbidden(CustomExceptions.ForbiddenException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new DefaultResponse<Void>(ex.getMessage()));

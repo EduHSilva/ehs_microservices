@@ -31,4 +31,7 @@ public interface BudgetService {
 
     /** Callback interno do serviço payments para atualizar o status de pagamento. */
     void updatePaymentStatus(InternalPaymentStatusRequestDTO request);
+
+    /** Tenta novamente sincronizar um orçamento pago com o Finanças. */
+    BudgetResponseDTO retryFinanceSync(UUID id);
 }

@@ -47,4 +47,42 @@ public class CustomExceptions {
             return status;
         }
     }
+
+    public static class FinanceIntegrationException extends RuntimeException {
+        private final int status;
+
+        public FinanceIntegrationException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+
+        public int getStatus() {
+            return status;
+        }
+    }
+
+    public static class PlanLimitExceededException extends RuntimeException {
+        private final String feature;
+        private final Integer limit;
+        private final Long current;
+
+        public PlanLimitExceededException(String feature, Integer limit, Long current, String message) {
+            super(message);
+            this.feature = feature;
+            this.limit = limit;
+            this.current = current;
+        }
+
+        public String getFeature() {
+            return feature;
+        }
+
+        public Integer getLimit() {
+            return limit;
+        }
+
+        public Long getCurrent() {
+            return current;
+        }
+    }
 }

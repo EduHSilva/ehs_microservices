@@ -32,4 +32,14 @@ public class StripeWebhookController {
         paymentService.handleWebhook(payload, signatureHeader);
         return ResponseEntity.ok(Map.of("received", true));
     }
+
+    @PostMapping("/stripe/connect")
+    public ResponseEntity<Map<String, Object>> stripeConnectWebhook(
+            @RequestBody(required = false) byte[] rawBody,
+            @RequestHeader(value = SIGNATURE_HEADER, required = false) String signatureHeader
+    ) {
+        String payload = rawBody == null ? "" : new String(rawBody, StandardCharsets.UTF_8);
+        paymentService.handleConnectWebhook(payload, signatureHeader);
+        return ResponseEntity.ok(Map.of("received", true));
+    }
 }

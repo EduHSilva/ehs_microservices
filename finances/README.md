@@ -10,7 +10,7 @@ Serviço do produto EHS Finanças. Todas as rotas abaixo ficam sob `/finances` n
   - `SPRING_DATASOURCE_*`, `SPRING_RABBITMQ_HOST/PORT/USERNAME/PASSWORD` (timeout de conexão 3s).
   - `FINANCES_NOTIFICATIONS_ENABLED` (padrão `true`) e `NOTIFICATIONS_QUEUE` (padrão `default.notifications`).
   - `FINANCES_INVITE_TTL_HOURS` (padrão `168`), `FINANCES_INVITE_PATH` (padrão `/app/finances/?invite=`) e `SERVER_URL` (base do link; `finances.invite.url-base`).
-  - `USERS_SERVICE_URL` e `INTERNAL_TOKEN` para consultar perfis internos do `users` (`/internal/profiles`) nos convites e para os endpoints internos consumidos pelo `assistant`.
+  - `USERS_SERVICE_URL` e `INTERNAL_TOKEN` para consultar perfis internos do `users` (`/internal/profiles`) nos convites e para os endpoints internos consumidos pelo `assistant` e pelo `budgets` (integração de Orçamentos em `/internal/finance/**`).
   - `PAYMENTS_SERVICE_URL` (padrão `http://localhost:8282`; compose `http://payments:8282`) e `INTERNAL_TOKEN` (header `X-Internal-Token`) para o cliente de entitlements (`GET /internal/entitlements?userId=`). Sem `INTERNAL_TOKEN`/URL configurada, ou com o `payments` indisponível sem cache, o `finances` opera em FREE sem falhar o boot nem as rotas.
   - Cliente de entitlements (em memória por instância, sem Redis): `FINANCES_ENTITLEMENTS_REQUEST_TIMEOUT` (padrão `3s`), `FINANCES_ENTITLEMENTS_CACHE_TTL` (padrão `60s`), `FINANCES_ENTITLEMENTS_STALE_TTL` (padrão `24h`) e `FINANCES_ENTITLEMENTS_MAX_ENTRIES` (padrão `10000`, evicção LRU).
 - Enums: `FinancialAccountType` (`PF`, `PJ`); `TransactionEntryType` (`NORMAL`, `CARD`, `TRANSFER`, `INVOICE_PAYMENT`); `TransactionStatus` (`OK`, `PENDING`, `REVIEW`, `DELAY`, `DELETED`); `RecurrenceStatus` (`ACTIVE`, `PENDING`, `INACTIVE`, `PAYED`, `DELETED`); `RecurrenceType` (`INSTALLMENT`, `MONTH`); `GoalMode` (`FIXED`, `PERCENT_INCOME`); `CategoryClassification` (`ESSENTIAL`, `RECREATION`, `INVESTMENT`); `CategoryStatus` (`ACTIVE`, `DELETED`); `AccountMemberStatus` (`PENDING`, `ACTIVE`, `DECLINED`, `REVOKED`, `EXPIRED`); `CardStatus` (`ACTIVE`, `DELETED`); `InvoiceStatus` (`OPEN`, `PARTIAL`, `PAID`).
@@ -131,8 +131,21 @@ Usados pelo serviço `assistant` (somente leitura), autenticados por `X-Internal
 - `GET /internal/assistant/transactions?accountId={id}&from=YYYY-MM-DD&to=YYYY-MM-DD&category=&limit=40` — lançamentos (`limit` 1..50, padrão 40).
 - `GET /internal/assistant/reports?accountId={id}&months=6` — relatório mensal (`months` 3..12, padrão 6).
 
+## Endpoints internos (`/internal/finance`)
+
+Usados pelo `budgets` para a integração de **Orçamentos → Finanças** (escolher/criar conta PJ, listar categorias de entrada e lançar a receita de orçamentos pagos). Mesma proteção das rotas internas: `X-Internal-Token` comparado em tempo constante com `INTERNAL_TOKEN` (ausente/errado/blank → **403**), usuário em `X-User-ID`, bloqueados no gateway (404) e ocultos do OpenAPI. Respostas em `DefaultResponse` (`data` com o conteúdo); erros de negócio seguem o padrão do Finanças (`400`/`404`/`402`).
+
+- `GET /internal/finance/accounts` — lista as contas das quais o usuário é dono (`id`, `name`, `type`, `currency`), sem incluir contas compartilhadas de membros.
+- `POST /internal/finance/accounts` — cria conta **PJ** própria do usuário com saldo inicial `0`; corpo `{ "name": string }` (obrigatório, até 120). Resposta **201** `{id, name, type:"PJ", currency:"BRL"}`. Passa pelo gate de plano do Finanças: no FREE, se o usuário já tem a conta PJ permitida, responde **402** `PLAN_LIMIT_EXCEEDED` (`accountsPj`).
+- `GET /internal/finance/income-categories` — lista as categorias de **entrada** visíveis ao usuário (`CategoryResponseDTO`), sem possibilitar edição/exclusão por esta rota.
+- `POST /internal/finance/transactions/income` — lança uma transação de entrada:
+  - Corpo: `{ "accountId": string, "categoryId": uuid, "value": >0.00, "title": string, "executionDate": "YYYY-MM-DD", "importKey": string, "importSource": string? }`.
+  - Valida que a conta é **própria e do tipo PJ** (`400` `A conta de destino deve ser uma conta PJ própria`), que a categoria existe, é do usuário e é de entrada (`404` categoria inexistente; `400` `A categoria selecionada deve ser uma categoria de entrada`).
+  - **Idempotente por `importKey`** (considerando inclusive transações excluídas): se já existe transação do usuário/conta com a chave, devolve `{transactionId, created:false}` sem duplicar; senão cria transação `income=true`, status `OK`, entry type `NORMAL`, com `importSource` (padrão `BUDGETS`) e `executionDate` fixada ao meio-dia UTC da data informada, devolvendo `{transactionId, created:true}`.
+  - Sem efeito em saldo de contas compartilhadas além do normal do domínio; a transação criada aparece normalmente no extrato/dashboard do Finanças.
+
 ## Saúde e testes
 
 - `GET /finances/ping` → `pong`.
 - Banco `finances` com migrações Flyway; a purga LGPD apaga membros, contas, transações, recorrências, cartões, metas, categorias, auditoria de importação e preferências (com trava para conta compartilhada com membro ativo).
-- Testes: `mvn -pl finances -am test` (não dependem de um `payments` real; o cliente de entitlements é testado no `common` com `HttpServer` local e os gates com cliente mockado).
+- Testes: `mvn -pl finances -am test` (não dependem de um `payments` real; o cliente de entitlements é testado no `common` com `HttpServer` local e os gates com cliente mockado; as rotas `/internal/finance/**` têm testes de serviço/controller com idempotência e validação de conta/categoria).

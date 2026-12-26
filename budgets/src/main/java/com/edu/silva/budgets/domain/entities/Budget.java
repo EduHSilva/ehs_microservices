@@ -1,6 +1,7 @@
 package com.edu.silva.budgets.domain.entities;
 
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
+import com.edu.silva.budgets.domain.enums.FinanceSyncStatus;
 import com.edu.silva.budgets.domain.enums.PaymentStatus;
 import jakarta.persistence.*;
 import jakarta.persistence.CascadeType;
@@ -84,6 +85,25 @@ public class Budget implements Serializable {
     @Column(name = "payment_amount_cents")
     private Long paymentAmountCents;
 
+    @Column(name = "payment_base_amount_cents")
+    private Long paymentBaseAmountCents;
+
+    @Column(name = "payment_fee_amount_cents", nullable = false)
+    private Long paymentFeeAmountCents = 0L;
+
     @Column(name = "paid_at")
     private Instant paidAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "finance_sync_status", nullable = false, length = 20)
+    private FinanceSyncStatus financeSyncStatus = FinanceSyncStatus.NONE;
+
+    @Column(name = "finance_transaction_id")
+    private UUID financeTransactionId;
+
+    @Column(name = "finance_sync_error", length = 500)
+    private String financeSyncError;
+
+    @Column(name = "finance_synced_at")
+    private Instant financeSyncedAt;
 }

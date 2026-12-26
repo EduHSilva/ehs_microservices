@@ -92,8 +92,11 @@
 - O `payments` não tem `AppScope` próprio: o gateway valida o JWT, injeta
   `X-User-ID`/`X-User-Roles` e bloqueia `/payments/admin/**` (e `/payments/admin`) com
   **403** para quem não tem a role `ADMIN`; o próprio `payments` revalida `X-User-ID`
-  (401) e `ADMIN` (403) como segunda camada. O webhook `POST /payments/webhooks/stripe`
-  é público; `/payments/internal/**` responde 404 no gateway.
+  (401) e `ADMIN` (403) como segunda camada. Os webhooks públicos do `payments` são
+  `POST /payments/webhooks/stripe` (assinaturas e links de orçamento) e
+  `POST /payments/webhooks/stripe/connect` (eventos de conta conectada e links via Connect);
+  `/payments/internal/**` responde 404 no gateway e as demais rotas do `payments`
+  (incluindo `connect/**`, `subscriptions/**` e `admin/**`) exigem JWT válido.
 - O serviço `tasks` é compartilhado por `STUDY` e `BUDGETS` (lembretes): o gateway aceita
   token cujo `aud` seja um dos dois, injeta `X-App-Scope` com a aplicação do token e o
   service devolve (e altera) somente tarefas com o `source` correspondente. Origem no
@@ -102,12 +105,12 @@
   consultas internas `fitness -> users` (`/internal/profiles*`), `assistant -> finances`
   (`/internal/assistant/**`), `budgets -> payments` (`/internal/payment-links`),
   `payments -> budgets` (`/internal/budgets/payment-status`), `apps -> payments`
-  (`/internal/entitlements`), `payments -> users` (`/internal/profiles?ids=`) e
+  (`/internal/entitlements`), `payments -> users` (`/internal/profiles?ids=`),
   `finances -> payments` (`/internal/entitlements?userId=`, usado pelos gates de plano)
-  usam o segredo compartilhado `X-Internal-Token` (comparação em tempo constante;
-  ausente/errado/blank → 403, falha fechada) e nunca são expostas ao cliente; o
-  `finances` também consulta `/internal/profiles` do `users` para vincular convites a
-  contas existentes.
+  e `budgets -> finances` (`/internal/finance/**`) usam o segredo compartilhado
+  `X-Internal-Token` (comparação em tempo constante; ausente/errado/blank → 403, falha
+  fechada) e nunca são expostas ao cliente; o `finances` também consulta
+  `/internal/profiles` do `users` para vincular convites a contas existentes.
 - No `fitness`, o gateway garante apenas `aud` + role `HEALTH_*`; o serviço valida o
   vínculo aluno ↔ profissional, o domínio (treinos vs dieta) e o modo somente leitura do
   aluno.
@@ -190,15 +193,20 @@
 
 ## 5.1 Pagamentos (Orçamentos)
 
-- **Budgets orquestra**: o frontend só fala com o `budgets`. `POST /budgets/{id}/payment-link` (privado, dono do orçamento; outro usuário/inexistente → 404) gera/reaproveita o link de pagamento no `payments`; o `payments` cria o Payment Link no Stripe e expõe apenas rotas internas + o webhook público `POST /payments/webhooks/stripe` (no gateway, somente esse caminho do serviço `payments` é público).
-- Elegibilidade: apenas orçamentos `APPROVED` ou `WORKING` (demais → 409), total > 0 em BRL (zero/negativo/nulo → 400) e ainda não `PAID` (→ 409). Com `paymentStatus=PENDING` e `paymentUrl` presente, a chamada é idempotente e devolve o link atual; no `payments`, link `ACTIVE` do orçamento é reaproveitado e `PAID` → 409.
-- Status de pagamento (`PaymentStatus`): `NONE` (padrão), `PENDING`, `PAID`, `CANCELED`, `EXPIRED`; expostos no DTO privado e público (`paymentUrl`, `paymentStatus`, `paymentLinkId`, `paidAt`). O status do orçamento no kanban não é alterado pelo pagamento. A listagem de orçamentos aceita o filtro opcional `?paymentStatus=` (valor inválido → 400).
-- O webhook do Stripe valida `Stripe-Signature` (400 inválida, 503 sem segredo configurado), é idempotente por `event_id` e marca `PAID` em `checkout.session.completed` pago ou `async_payment_succeeded` (conferindo valor/moeda quando presentes), `EXPIRED` em `checkout.session.expired` e `CANCELED` em `checkout.session.async_payment_failed` — eventos `EXPIRED`/`CANCELED` só alteram links `ACTIVE` (sem rebaixar `PAID`). Só depois de notificar o `budgets` com sucesso o evento é gravado como processado; falha no callback devolve 500 para o Stripe reenviar.
+- **Stripe Connect (recebimento direto)**: para gerar links de cobrança o prestador precisa ter uma conta Stripe Connect Express pronta (sem requisitos pendentes e com cobrança/recebimento habilitados). O frontend consulta o status em `GET /payments/connect/account` (autenticado), inicia/retoma o onboarding por `POST /payments/connect/onboarding` e abre o painel Express por `POST /payments/connect/dashboard`; são rotas diretas do `payments` com JWT válido (sem `AppScope`). Sem chave Stripe configurada, onboarding/dashboard respondem 503; painel sem conta → 404. O link de pagamento é criado como **cobrança direta** (`Stripe-Account` da conta conectada): o valor cai na conta do prestador, não na conta da plataforma.
+- **Budgets orquestra**: o frontend só fala com o `budgets` para cobrança. `POST /budgets/{id}/payment-link` (privado, dono do orçamento; outro usuário/inexistente → 404) gera/reaproveita o link de pagamento no `payments`; o `payments` cria o Payment Link no Stripe e expõe rotas internas + os webhooks públicos `POST /payments/webhooks/stripe` e `POST /payments/webhooks/stripe/connect` (no gateway, somente esses caminhos do serviço `payments` são públicos).
+- Elegibilidade: apenas orçamentos `APPROVED` ou `WORKING` (demais → 409), total > 0 em BRL (zero/negativo/nulo → 400) e ainda não `PAID` (→ 409). Com `paymentStatus=PENDING` e `paymentUrl` presente, a chamada é idempotente e devolve o link atual; no `payments`, link `ACTIVE` do orçamento é reaproveitado e `PAID` → 409. Prestador sem conta Connect pronta → **409** com mensagem para concluir o cadastro em Configurações > Pagamentos; o `budgets` propaga esse 409.
+- **Taxa embutida (gross-up)**: o `budgets` envia o valor base do orçamento em centavos; o `payments` calcula a taxa estimada de cartão `fee = ceil((base + fixed) / (1 - percent/100))` com padrões `3.99%` + `39` centavos (`PAYMENTS_CONNECT_FEE_PERCENT`/`PAYMENTS_CONNECT_FEE_FIXED_CENTS`) e cria o link com dois itens — o valor do orçamento e "Taxa de pagamento (cartão)" —, métodos cartão e Pix (a estimativa de cartão é usada também no Pix). A resposta traz `amountCents` (`base + fee`), `baseAmountCents` e `feeAmountCents`; o `budgets` valida `total = base + fee` e persiste `payment_amount_cents`, `payment_base_amount_cents` e `payment_fee_amount_cents`.
+- Status de pagamento (`PaymentStatus`): `NONE` (padrão), `PENDING`, `PAID`, `CANCELED`, `EXPIRED`; expostos no DTO privado e público (`paymentUrl`, `paymentStatus`, `paymentLinkId`, `paymentAmountCents`, `paymentBaseAmountCents`, `paymentFeeAmountCents`, `paidAt`). O status do orçamento no kanban não é alterado pelo pagamento. A listagem de orçamentos aceita o filtro opcional `?paymentStatus=` (valor inválido → 400).
+- **Webhook principal** (`POST /payments/webhooks/stripe`, público, idempotente por `event_id`, segredo `STRIPE_WEBHOOK_SECRET`): valida `Stripe-Signature` (400 inválida, 503 sem segredo configurado); eventos de assinatura/fatura vão para o fluxo de assinaturas (§5.2). Eventos de link de pagamento marcam `PAID` em `checkout.session.completed` pago ou `async_payment_succeeded` (conferindo valor/moeda quando presentes), `EXPIRED` em `checkout.session.expired` e `CANCELED` em `checkout.session.async_payment_failed` — `EXPIRED`/`CANCELED` só alteram links `ACTIVE` (sem rebaixar `PAID`) e o evento só é aplicado se a conta conectada (`event.account`) bater com a do link. Só depois de notificar o `budgets` com sucesso o evento é gravado como processado; falha no callback devolve 500 para o Stripe reenviar.
+- **Webhook Connect** (`POST /payments/webhooks/stripe/connect`, público, idempotente por `event_id`, segredo próprio `STRIPE_CONNECT_WEBHOOK_SECRET`): valida `Stripe-Signature` (400 inválida, 503 sem segredo configurado); eventos `account.*` sincronizam a conta conectada local (`account.updated` e desvínculo/exclusão) e os eventos de link seguem as mesmas regras do webhook principal, exigindo que `event.account` corresponda a `stripe_account_id` do link (caso contrário, são ignorados).
 - Um job agendado no `payments` marca links `ACTIVE` com mais de `PAYMENTS_LINK_TTL_DAYS` (padrão 7 dias; `<= 0` desliga) como `EXPIRED`, notifica o `budgets` e desativa o link no Stripe em best-effort; o ciclo roda a cada `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` (padrão 5 min) e tenta de novo no próximo ciclo se o callback falhar.
 - O callback interno ao `budgets` (`POST /internal/budgets/payment-status`, `X-Internal-Token`) ignora link obsoleto (200), trata `PAID` como terminal (sem downgrade, idempotente) e não altera `BudgetStatus`, URL ou valor.
-- Segurança/LGPD: nenhum dado de cartão é armazenado ou trafegado (checkout hospedado pelo Stripe); apenas metadados/status/URL/valor e ids de eventos ficam no banco. Segredos, tokens, URLs de pagamento e valores nunca entram em log, OpenAPI ou mensagens de erro; falhas de integração respondem 502/503 genéricos. Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o `payments` sobe normalmente, mas geração de link/webhook respondem 503.
+- **Integração com Finanças (Orçamentos → Finanças)**: exclusiva do plano pago (`BUDGETS`/`ALL` ou `ADMIN`, feature `financesIntegration`). Sem plano, `PUT /budgets/finance-settings` com `syncEnabled=true`, listagem de contas/categorias e criação de conta PJ respondem **402** `PLAN_LIMIT_EXCEEDED` (`feature=financesIntegration`, `limit=0`, `current=null`); `GET /budgets/finance-settings` sempre responde com `planActive=false` quando o plano não cobre a feature. O `budgets` chama o Finanças em `/internal/finance/**` com `X-Internal-Token` e `X-User-ID`: lista contas PJ próprias, cria conta PJ do usuário (`POST /internal/finance/accounts`), lista categorias de entrada e cria a receita (`POST /internal/finance/transactions/income`). O prestador ativa a sincronização e escolhe conta PJ e categoria de entrada nas configurações; pode criar a conta PJ sem sair do Orçamentos.
+- Sincronização automática (`syncIfEligible`, ao marcar `PAID` ou em `PAID` repetido ainda não sincronizado): sem configuração, com `syncEnabled=false` ou plano sem `financesIntegration` → `financeSyncStatus=SKIPPED`; configuração ativa e plano válido sem conta/categoria → `FAILED` (`Configuração da integração com o Finanças incompleta`); caso contrário cria receita com valor base (`paymentBaseAmountCents`, fallback `paymentAmountCents`), título `Orçamento {título} - {cliente}`, data de competência do pagamento (ou atual) em `America/Sao_Paulo`, `importKey = budgetId` e `importSource = BUDGETS`. Sucesso → `SYNCED` com `financeTransactionId`/`financeSyncedAt`; erro → `FAILED` com `financeSyncError` (até 500 chars), absorvido sem quebrar o callback de pagamento. A idempotência é garantida no Finanças pelo `importKey` (inclusive para transação excluída, que é reaproveitada sem duplicar). `POST /budgets/{id}/finance-sync/retry` reenvia orçamento `PAID` não `SYNCED`, exigindo plano e configuração ativa (402/409), e devolve o DTO com o resultado (`FAILED` em erro do Finanças).
+- Segurança/LGPD: nenhum dado de cartão é armazenado ou trafegado (checkout hospedado pelo Stripe); apenas metadados/status/URL/valor, conta conectada e ids de eventos ficam no banco. Segredos, tokens, URLs de pagamento e valores nunca entram em log, OpenAPI ou mensagens de erro; falhas de integração respondem 502/503 genéricos ou repassam 4xx; `402` do Finanças vira `409` no `budgets`. Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o `payments` sobe normalmente, mas geração de link/webhook principal respondem 503; sem `STRIPE_CONNECT_WEBHOOK_SECRET` o webhook Connect responde 503.
 
-## 5.2 Assinaturas, entitlements e limites do plano
+## 5.2 Assinaturas e entitlements
 
 - **Catálogo** (seed `V3__subscriptions.sql`/`PlanCatalogSeeder`; preços em BRL):
   - `FINANCES` (Finanças): R$ 20,00/mês, R$ 57,00/trimestre, R$ 216,00/ano; concede `FINANCES`.
@@ -207,13 +215,13 @@
   - Ciclos `MONTHLY`/`QUARTERLY`/`YEARLY`; trial padrão de 3 dias (`PAYMENTS_TRIAL_DAYS`). Os Price IDs do Stripe por plano/ciclo vêm de env (`STRIPE_PRICE_*`), nunca do banco; ausente → checkout **503**.
 - **Checkout/Portal**: apenas o usuário autenticado (`X-User-ID`, nunca `userId` do corpo/query) compra para si. O `payments` mantém um Stripe Customer por usuário (`stripe_customers`); o checkout é `mode=subscription` com metadata `userId`/`planCode`/`cycle` e `client_reference_id`. Usuário com assinatura elegível → 409; com checkout `PENDING` não expirado → 409 (expirado é cancelado e substituído). Portal sem Customer → 404. Sem chaves Stripe ou Price ID → 503.
 - **Status**: `PENDING` (checkout iniciado / `incomplete`), `TRIALING`, `ACTIVE`, `CANCELED` e `GRACE` (carência após `invoice.payment_failed`/`past_due` por `PAYMENTS_GRACE_DAYS`, padrão 1 dia; a carência nunca é estendida por eventos repetidos; expirada vira `CANCELED`). `cancel_at_period_end=true` mantém o acesso até `currentPeriodEnd`; depois disso o status efetivo é `CANCELED`.
-- **Webhook** (`POST /payments/webhooks/stripe`, público, idempotente por `event_id`): eventos de assinatura/fatura (`checkout.session.completed` com assinatura, `checkout.session.expired` de checkout de assinatura, `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`) re-buscam sempre o estado canônico da assinatura no Stripe e derivam o status local; nunca confiam no payload. Eventos de link de pagamento de orçamento continuam no fluxo anterior (§5.1). O evento só é gravado como processado após o processamento local concluir.
+- **Webhook** (`POST /payments/webhooks/stripe`, público, idempotente por `event_id`, `STRIPE_WEBHOOK_SECRET`): eventos de assinatura/fatura (`checkout.session.completed` com assinatura, `checkout.session.expired` de checkout de assinatura, `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`) re-buscam sempre o estado canônico da assinatura no Stripe e derivam o status local; nunca confiam no payload. Eventos de link de pagamento de orçamento continuam no fluxo anterior (§5.1); o webhook Connect (`POST /payments/webhooks/stripe/connect`) usa segredo próprio. O evento só é gravado como processado após o processamento local concluir.
 - **Entitlements** (`GET /payments/internal/entitlements?userId=`, `X-Internal-Token`, gateway 404; também embutidos em `GET /payments/subscriptions/me`): `apps` traz sempre `FINANCES`, `BUDGETS` e `FITNESS` (`STUDY` não é exposto). Assinatura efetivamente elegível (`TRIALING`/`ACTIVE`/`GRACE` com `graceUntil` futuro e período não vencido quando `cancel_at_period_end`) libera os apps do plano em `plan=PAY`; sem assinatura elegível o app fica `FREE`; várias assinaturas elegíveis → união dos apps. `ADMIN` recebe sempre os 3 apps em `PAY` sem assinatura (via `X-User-Roles` em `/subscriptions/me` ou perfil do `users` na rota interna, consultado em best-effort). `limits` com `null` = ilimitado; formatos exatos em [`payments/README.md`](payments/README.md).
 - **ADMIN** (`/payments/admin/subscriptions...`, role `ADMIN` obrigatória no gateway e no serviço): listagem paginada com filtros `status` (efetivo), `planCode`, `cycle`, `userId`; cancelamento imediato ou no fim do período (`atPeriodEnd`); reembolso da última cobrança paga; `resync` do estado canônico. Ações sem vínculo Stripe quando exigem Stripe → 409; já cancelada → 409; falha do Stripe → 502/503. O usuário comum nunca acessa essas rotas (403).
 - **Segurança/LGPD**: sem dados de cartão no banco (checkout/portal hospedados no Stripe); nenhuma URL de checkout/portal, segredo, token ou id de cobrança vai para log/erro/OpenAPI; respostas de erro do gateway são genéricas (502/503). `lgpd_purge_user` apaga `subscriptions`, `stripe_customers` e `payment_links` do titular; a exclusão do Customer/assinaturas no Stripe não é feita pela função SQL (limitação operacional documentada).
-- **Escopo**: fase 1 entrega catálogo, cobrança recorrente, webhooks, entitlements e ADMIN; os apps de produto ainda não aplicam bloqueios/limites (fase 2).
+- **Escopo**: fase 1 entrega catálogo, cobrança recorrente, webhooks, entitlements e ADMIN; os gates de plano dos apps são descritos em §5.3 e nos READMEs de cada serviço.
 
-### Finanças (piloto): gates de plano
+## 5.3 Assinaturas — gates de plano (Finanças piloto)
 
 - O plano de cada app (`FREE`/`PAY`) é definido no `payments` (`subscriptions`) e exposto
   em `GET /internal/entitlements?userId=` (`X-Internal-Token`). No `finances`, o cliente
@@ -230,6 +238,13 @@
   membros nem reenvio (`memberInvites`, plano do dono); sem transferência
   (`transfers`, plano do dono da conta de origem); sem importação de extrato
   (`statementImport`, plano do dono da conta, preview e confirm).
+- Gates do Orçamentos: a integração com o Finanças usa a feature `financesIntegration`
+  (`BUDGETS`/`ALL` ou `ADMIN`); no FREE/plano sem a feature, ativar `syncEnabled=true`,
+  listar contas/categorias e criar conta PJ respondem **402** `PLAN_LIMIT_EXCEEDED`
+  (`limit=0`, `current=null`); `GET /finance-settings` responde com `planActive=false`.
+  Orçamentos já pagos sem integração ativa ficam com `financeSyncStatus=SKIPPED` e não
+  são sincronizados automaticamente depois; o reenvio manual (`finance-sync/retry`)
+  também exige o plano.
 - Leitura, edição e exclusão do que já existe não são bloqueadas; aceite/recusa de
   convites recebidos pelo convidado continua permitido no FREE. O contrato detalhado de
   402, cache e resiliência está em [`finances/README.md`](finances/README.md).
@@ -242,9 +257,10 @@
 - **Exceção consciente**: a solicitação de exclusão de dados do titular (LGPD, só por
   e-mail) faz **hard delete** via `lgpd_purge_user` apenas nos fluxos de purga
   (`scripts/purge-user`); todo o resto continua soft delete.
-- No `payments`, a purga cobre `payment_links`, `subscriptions` e `stripe_customers`; a
-  remoção do Stripe Customer/assinaturas/faturas na conta Stripe não é executada pela
-  função SQL e precisa ser tratada operacionalmente (limitação conhecida).
+- No `payments`, a purga cobre `payment_links`, `connected_accounts`, `subscriptions` e
+  `stripe_customers`; a remoção do Stripe Customer/assinaturas/faturas e da conta
+  conectada no Stripe não é executada pela função SQL e precisa ser tratada
+  operacionalmente (limitação conhecida).
 
 ## 7. Links e páginas centrais
 

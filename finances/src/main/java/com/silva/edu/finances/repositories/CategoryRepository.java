@@ -17,6 +17,7 @@ public interface CategoryRepository extends JpaRepository<Category, UUID> {
     Optional<Category> findByIdAndUserId(UUID id, UUID userId);
     Page<Category> findAllByUserId(UUID userId, Pageable pageable);
     Page<Category> findAllByUserIdIn(Collection<UUID> userIds, Pageable pageable);
+    List<Category> findAllByUserIdAndIncomeTrueOrderByTitleAsc(UUID userId);
     Optional<Category> findFirstByUserIdAndClassification(UUID userId, CategoryClassification classification);
 
     @Query(value = "select id, title, income, status, default_key from category where user_id = :userId", nativeQuery = true)

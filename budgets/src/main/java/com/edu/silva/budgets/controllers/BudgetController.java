@@ -108,6 +108,20 @@ public class BudgetController {
     }
 
     @Operation(
+            summary = "Retry finance sync",
+            description = "Retries syncing a paid budget's income transaction with Finanças."
+    )
+    @PostMapping("/budgets/{id}/finance-sync/retry")
+    public ResponseEntity<@NonNull DefaultResponse<BudgetResponseDTO>> retryFinanceSync(
+            @PathVariable UUID id
+    ) {
+        BudgetResponseDTO dto = service.retryFinanceSync(id);
+        return ResponseEntity.ok(
+                new DefaultResponse<>("Finance sync retried", dto, BASE_URL, id)
+        );
+    }
+
+    @Operation(
             summary = "Regenerate public approval link",
             description = "Generates a new approval token and expiration for the user's budget, invalidating the previous link."
     )

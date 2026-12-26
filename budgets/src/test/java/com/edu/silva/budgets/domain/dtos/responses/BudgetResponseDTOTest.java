@@ -4,6 +4,7 @@ import com.edu.silva.budgets.domain.entities.Budget;
 import com.edu.silva.budgets.domain.entities.Client;
 import com.edu.silva.budgets.domain.entities.Item;
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
+import com.edu.silva.budgets.domain.enums.FinanceSyncStatus;
 import com.edu.silva.budgets.domain.enums.PaymentStatus;
 import org.junit.jupiter.api.Test;
 
@@ -41,8 +42,15 @@ class BudgetResponseDTOTest {
         budget.setPaymentStatus(PaymentStatus.PAID);
         budget.setPaymentUrl("https://checkout.stripe.com/c/pay/plink_123");
         budget.setPaymentLinkId("plink_123");
-        budget.setPaymentAmountCents(2550L);
+        budget.setPaymentAmountCents(2655L);
+        budget.setPaymentBaseAmountCents(2550L);
+        budget.setPaymentFeeAmountCents(105L);
         budget.setPaidAt(paidAt);
+        UUID financeTransactionId = UUID.randomUUID();
+        Instant financeSyncedAt = Instant.parse("2026-01-10T12:05:00Z");
+        budget.setFinanceSyncStatus(FinanceSyncStatus.SYNCED);
+        budget.setFinanceTransactionId(financeTransactionId);
+        budget.setFinanceSyncedAt(financeSyncedAt);
         budget.getItems().add(item1);
         budget.getItems().add(item2);
 
@@ -59,6 +67,12 @@ class BudgetResponseDTOTest {
         assertThat(dto.getPaymentUrl()).isEqualTo("https://checkout.stripe.com/c/pay/plink_123");
         assertThat(dto.getPaymentLinkId()).isEqualTo("plink_123");
         assertThat(dto.getPaidAt()).isEqualTo(paidAt);
+        assertThat(dto.getPaymentAmountCents()).isEqualTo(2655L);
+        assertThat(dto.getPaymentBaseAmountCents()).isEqualTo(2550L);
+        assertThat(dto.getPaymentFeeAmountCents()).isEqualTo(105L);
+        assertThat(dto.getFinanceSyncStatus()).isEqualTo(FinanceSyncStatus.SYNCED);
+        assertThat(dto.getFinanceTransactionId()).isEqualTo(financeTransactionId);
+        assertThat(dto.getFinanceSyncedAt()).isEqualTo(financeSyncedAt);
         assertThat(dto.getApprovalTokenExpiresAt()).isEqualTo(approvalExpiresAt);
     }
 
@@ -78,5 +92,12 @@ class BudgetResponseDTOTest {
         assertThat(dto.getPaymentUrl()).isNull();
         assertThat(dto.getPaymentLinkId()).isNull();
         assertThat(dto.getPaidAt()).isNull();
+        assertThat(dto.getPaymentAmountCents()).isNull();
+        assertThat(dto.getPaymentBaseAmountCents()).isNull();
+        assertThat(dto.getPaymentFeeAmountCents()).isZero();
+        assertThat(dto.getFinanceSyncStatus()).isEqualTo(FinanceSyncStatus.NONE);
+        assertThat(dto.getFinanceTransactionId()).isNull();
+        assertThat(dto.getFinanceSyncedAt()).isNull();
+        assertThat(dto.getFinanceSyncError()).isNull();
     }
 }

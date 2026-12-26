@@ -60,6 +60,15 @@ public class PaymentLink {
     @Column(name = "amount_cents", nullable = false)
     private Long amountCents;
 
+    @Column(name = "base_amount_cents", nullable = false)
+    private Long baseAmountCents;
+
+    @Column(name = "fee_amount_cents", nullable = false)
+    private Long feeAmountCents = 0L;
+
+    @Column(name = "stripe_account_id", length = 255)
+    private String stripeAccountId;
+
     @Column(name = "currency", nullable = false, length = 3)
     private String currency = "BRL";
 

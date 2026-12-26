@@ -38,19 +38,25 @@ public class PaymentService {
     private final StripePaymentGateway stripeGateway;
     private final BudgetsClient budgetsClient;
     private final SubscriptionService subscriptionService;
+    private final ConnectService connectService;
+    private final PaymentFeeCalculator feeCalculator;
 
     public PaymentService(
             PaymentLinkRepository paymentLinkRepository,
             PaymentWebhookEventRepository webhookEventRepository,
             StripePaymentGateway stripeGateway,
             BudgetsClient budgetsClient,
-            SubscriptionService subscriptionService
+            SubscriptionService subscriptionService,
+            ConnectService connectService,
+            PaymentFeeCalculator feeCalculator
     ) {
         this.paymentLinkRepository = paymentLinkRepository;
         this.webhookEventRepository = webhookEventRepository;
         this.stripeGateway = stripeGateway;
         this.budgetsClient = budgetsClient;
         this.subscriptionService = subscriptionService;
+        this.connectService = connectService;
+        this.feeCalculator = feeCalculator;
     }
 
     public PaymentLinkResponse createPaymentLink(CreatePaymentLinkRequest request) {
@@ -67,19 +73,27 @@ public class PaymentService {
             return PaymentLinkResponse.from(active.get());
         }
 
+        String stripeAccountId = connectService.requireReadyStripeAccountId(validated.userId());
+        PaymentFeeCalculator.PaymentFeeQuote quote = feeCalculator.quote(validated.amountCents());
+
         List<PaymentLink> previousLinks = paymentLinkRepository.findByBudgetIdAndUserIdAndStatusIn(
                 validated.budgetId(), validated.userId(),
                 List.of(PaymentLinkStatus.CANCELED, PaymentLinkStatus.EXPIRED));
         for (PaymentLink previous : previousLinks) {
-            deactivateBestEffort(previous.getStripePaymentLinkId());
+            deactivateBestEffort(previous.getStripePaymentLinkId(), previous.getStripeAccountId());
         }
 
         CreatedPaymentLink created = stripeGateway.createPaymentLink(new CreatePaymentLinkCommand(
-                validated.amountCents(),
+                quote.totalAmountCents(),
+                quote.baseAmountCents(),
+                quote.feeAmountCents(),
                 CURRENCY_BRL,
                 validated.productName(),
                 PRODUCT_DESCRIPTION,
-                validated.returnUrl()
+                validated.returnUrl(),
+                stripeAccountId,
+                validated.budgetId().toString(),
+                validated.userId().toString()
         ));
 
         PaymentLink link = new PaymentLink();
@@ -90,7 +104,10 @@ public class PaymentService {
         link.setClientEmail(validated.clientEmail());
         link.setStripePaymentLinkId(created.stripePaymentLinkId());
         link.setUrl(created.url());
-        link.setAmountCents(validated.amountCents());
+        link.setAmountCents(quote.totalAmountCents());
+        link.setBaseAmountCents(quote.baseAmountCents());
+        link.setFeeAmountCents(quote.feeAmountCents());
+        link.setStripeAccountId(stripeAccountId);
         link.setCurrency(CURRENCY_BRL);
         link.setStatus(PaymentLinkStatus.ACTIVE);
 
@@ -126,27 +143,59 @@ public class PaymentService {
             return;
         }
 
+        processPaymentEvent(event);
+        recordProcessed(event);
+    }
+
+    public void handleConnectWebhook(String payload, String signatureHeader) {
+        StripeWebhookEvent event = stripeGateway.verifyAndParseConnectWebhook(payload, signatureHeader);
+        if (event.eventId() == null || event.eventId().isBlank()
+                || event.eventType() == null || event.eventType().isBlank()) {
+            throw new PaymentExceptions.InvalidWebhookPayloadException(
+                    "Evento de webhook inválido");
+        }
+
+        if (webhookEventRepository.existsById(event.eventId())) {
+            return;
+        }
+
+        if (event.eventType().startsWith("account.")) {
+            connectService.syncFromWebhook(event);
+            recordProcessed(event);
+            return;
+        }
+
+        processPaymentEvent(event);
+        recordProcessed(event);
+    }
+
+    private void processPaymentEvent(StripeWebhookEvent event) {
         String targetStatus = resolveTargetStatus(event);
         if (targetStatus == null || event.stripePaymentLinkId() == null
                 || event.stripePaymentLinkId().isBlank()) {
-            recordProcessed(event);
             return;
         }
 
         var optionalLink = paymentLinkRepository.findByStripePaymentLinkId(event.stripePaymentLinkId());
         if (optionalLink.isEmpty()) {
-            recordProcessed(event);
             return;
         }
 
         PaymentLink link = optionalLink.get();
+        if (!accountMatches(link, event)) {
+            return;
+        }
         if (PaymentLinkStatus.PAID.name().equals(targetStatus)) {
             handlePaidEvent(event, link);
         } else {
             handleClosedEvent(link, PaymentLinkStatus.valueOf(targetStatus));
         }
+    }
 
-        recordProcessed(event);
+    private boolean accountMatches(PaymentLink link, StripeWebhookEvent event) {
+        String linkAccount = trimToNull(link.getStripeAccountId());
+        String eventAccount = trimToNull(event.connectedAccountId());
+        return java.util.Objects.equals(linkAccount, eventAccount);
     }
 
     public int expireActiveLinksBefore(Instant cutoff) {
@@ -214,7 +263,7 @@ public class PaymentService {
         ));
         link.setStatus(newStatus);
         paymentLinkRepository.saveAndFlush(link);
-        deactivateBestEffort(link.getStripePaymentLinkId());
+        deactivateBestEffort(link.getStripePaymentLinkId(), link.getStripeAccountId());
     }
 
     private boolean expireSingleLink(PaymentLink link) {
@@ -229,7 +278,7 @@ public class PaymentService {
         ));
         link.setStatus(PaymentLinkStatus.EXPIRED);
         paymentLinkRepository.saveAndFlush(link);
-        deactivateBestEffort(link.getStripePaymentLinkId());
+        deactivateBestEffort(link.getStripePaymentLinkId(), link.getStripeAccountId());
         return true;
     }
 
@@ -246,9 +295,9 @@ public class PaymentService {
         webhookEventRepository.saveAndFlush(new PaymentWebhookEvent(event.eventId(), event.eventType()));
     }
 
-    private void deactivateBestEffort(String stripePaymentLinkId) {
+    private void deactivateBestEffort(String stripePaymentLinkId, String stripeAccountId) {
         try {
-            stripeGateway.deactivatePaymentLink(stripePaymentLinkId);
+            stripeGateway.deactivatePaymentLink(stripePaymentLinkId, stripeAccountId);
         } catch (RuntimeException ignored) {
             // Link antigo pode já estar inativo no provedor; a criação do novo não depende disso.
         }

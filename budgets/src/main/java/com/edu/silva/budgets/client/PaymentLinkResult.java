@@ -5,6 +5,17 @@ public record PaymentLinkResult(
         String stripePaymentLinkId,
         String url,
         Long amountCents,
+        Long baseAmountCents,
+        Long feeAmountCents,
         String status
 ) {
+    public PaymentLinkResult(
+            String id,
+            String stripePaymentLinkId,
+            String url,
+            Long amountCents,
+            String status
+    ) {
+        this(id, stripePaymentLinkId, url, amountCents, amountCents, 0L, status);
+    }
 }

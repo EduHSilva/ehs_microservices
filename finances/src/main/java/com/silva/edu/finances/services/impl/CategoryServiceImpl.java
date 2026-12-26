@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
+import java.util.List;
 
 @Service
 @Transactional
@@ -64,6 +65,14 @@ public class CategoryServiceImpl implements CategoryService {
                 Sort.Order.desc("income"), Sort.Order.desc("goal"), Sort.Order.asc("title")));
         return repository.findAllByUserIdIn(accountService.visibleUserIds(), pageable)
                 .map(CategoryResponseDTO::new);
+    }
+
+    @Override
+    public List<CategoryResponseDTO> listIncomeCategories() {
+        UUID userId = UserContext.getUser();
+        seedDefaults(userId);
+        return repository.findAllByUserIdAndIncomeTrueOrderByTitleAsc(userId)
+                .stream().map(CategoryResponseDTO::new).toList();
     }
 
     @Override

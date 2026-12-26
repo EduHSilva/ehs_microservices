@@ -42,6 +42,10 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     @Query(value = "select * from transaction where user_id = :userId and account_id = :accountId and import_key = :key and status = 'DELETED' limit 1", nativeQuery = true)
     Optional<Transaction> findDeletedByImportKey(@Param("userId") UUID userId, @Param("accountId") String accountId,
                                                  @Param("key") String key);
+    @Query(value = "select * from transaction where user_id = :userId and account_id = :accountId and import_key = :key limit 1", nativeQuery = true)
+    Optional<Transaction> findByImportKeyIncludingDeleted(@Param("userId") UUID userId,
+                                                           @Param("accountId") String accountId,
+                                                           @Param("key") String key);
     // Consulta nativa ignora o @SQLRestriction para a auditoria enxergar lançamentos descartados.
     @Query(value = "select * from transaction where id = :id", nativeQuery = true)
     Optional<Transaction> findByIdIncludingDeleted(@Param("id") UUID id);

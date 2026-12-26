@@ -6,16 +6,23 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stripe.StripeClient;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.exception.StripeException;
+import com.stripe.model.Account;
+import com.stripe.model.AccountLink;
 import com.stripe.model.Event;
 import com.stripe.model.Invoice;
 import com.stripe.model.InvoicePayment;
+import com.stripe.model.LoginLink;
 import com.stripe.model.PaymentLink;
 import com.stripe.model.Refund;
 import com.stripe.model.StripeCollection;
 import com.stripe.model.Subscription;
 import com.stripe.model.SubscriptionItem;
 import com.stripe.model.checkout.Session;
+import com.stripe.net.RequestOptions;
 import com.stripe.net.Webhook;
+import com.stripe.param.AccountCreateParams;
+import com.stripe.param.AccountLinkCreateParams;
+import com.stripe.param.AccountLoginLinkCreateParams;
 import com.stripe.param.CustomerCreateParams;
 import com.stripe.param.InvoiceListParams;
 import com.stripe.param.InvoicePaymentListParams;
@@ -28,7 +35,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -45,16 +54,19 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
     private final ObjectMapper objectMapper;
     private final StripeClient stripeClient;
     private final String webhookSecret;
+    private final String connectWebhookSecret;
     private final boolean secretKeyConfigured;
 
     public StripePaymentGatewayImpl(
             ObjectMapper objectMapper,
             @Value("${stripe.secret-key:}") String secretKey,
             @Value("${stripe.webhook-secret:}") String webhookSecret,
+            @Value("${stripe.connect-webhook-secret:}") String connectWebhookSecret,
             @Value("${stripe.api-base:}") String apiBase
     ) {
         this.objectMapper = objectMapper;
         this.webhookSecret = webhookSecret;
+        this.connectWebhookSecret = connectWebhookSecret;
         this.secretKeyConfigured = secretKey != null && !secretKey.isBlank();
         if (secretKeyConfigured) {
             StripeClient.StripeClientBuilder builder = StripeClient.builder()
@@ -76,6 +88,9 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
         StripeClient client = requireClient();
 
         String stripeCurrency = command.currency().toLowerCase(Locale.ROOT);
+        long baseCents = command.baseAmountCents() != null ? command.baseAmountCents() : command.amountCents();
+        long feeCents = command.feeAmountCents() != null ? command.feeAmountCents() : 0L;
+
         PaymentLinkCreateParams.LineItem.PriceData.ProductData productData =
                 PaymentLinkCreateParams.LineItem.PriceData.ProductData.builder()
                         .setName(command.productName())
@@ -85,7 +100,7 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
         PaymentLinkCreateParams.LineItem.PriceData priceData =
                 PaymentLinkCreateParams.LineItem.PriceData.builder()
                         .setCurrency(stripeCurrency)
-                        .setUnitAmount(command.amountCents())
+                        .setUnitAmount(baseCents)
                         .setProductData(productData)
                         .build();
 
@@ -96,7 +111,34 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
 
         PaymentLinkCreateParams.Builder params = PaymentLinkCreateParams.builder()
                 .setCurrency(stripeCurrency)
-                .addLineItem(lineItem);
+                .addLineItem(lineItem)
+                .addPaymentMethodType(PaymentLinkCreateParams.PaymentMethodType.CARD)
+                .addPaymentMethodType(PaymentLinkCreateParams.PaymentMethodType.PIX);
+
+        if (feeCents > 0) {
+            PaymentLinkCreateParams.LineItem.PriceData.ProductData feeProduct =
+                    PaymentLinkCreateParams.LineItem.PriceData.ProductData.builder()
+                            .setName("Taxa de pagamento (cartão)")
+                            .setDescription("Acréscimo estimado para cobrir a taxa de cartão")
+                            .build();
+            PaymentLinkCreateParams.LineItem.PriceData feePrice =
+                    PaymentLinkCreateParams.LineItem.PriceData.builder()
+                            .setCurrency(stripeCurrency)
+                            .setUnitAmount(feeCents)
+                            .setProductData(feeProduct)
+                            .build();
+            params.addLineItem(PaymentLinkCreateParams.LineItem.builder()
+                    .setQuantity(1L)
+                    .setPriceData(feePrice)
+                    .build());
+        }
+
+        if (command.metadataBudgetId() != null && !command.metadataBudgetId().isBlank()) {
+            params.putMetadata("budgetId", command.metadataBudgetId());
+        }
+        if (command.metadataUserId() != null && !command.metadataUserId().isBlank()) {
+            params.putMetadata("userId", command.metadataUserId());
+        }
 
         if (command.returnUrl() != null && !command.returnUrl().isBlank()) {
             params.setAfterCompletion(PaymentLinkCreateParams.AfterCompletion.builder()
@@ -107,8 +149,11 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
                     .build());
         }
 
+        RequestOptions options = requestOptions(command.stripeAccountId());
         try {
-            PaymentLink link = client.v1().paymentLinks().create(params.build());
+            PaymentLink link = options == null
+                    ? client.v1().paymentLinks().create(params.build())
+                    : client.v1().paymentLinks().create(params.build(), options);
             if (link == null || link.getId() == null || link.getId().isBlank()
                     || link.getUrl() == null || link.getUrl().isBlank()) {
                 throw new PaymentExceptions.PaymentGatewayException(
@@ -122,7 +167,7 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
     }
 
     @Override
-    public void deactivatePaymentLink(String stripePaymentLinkId) {
+    public void deactivatePaymentLink(String stripePaymentLinkId, String stripeAccountId) {
         StripeClient client = requireClient();
         if (stripePaymentLinkId == null || stripePaymentLinkId.isBlank()) {
             return;
@@ -131,10 +176,103 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
             PaymentLinkUpdateParams params = PaymentLinkUpdateParams.builder()
                     .setActive(false)
                     .build();
-            client.v1().paymentLinks().update(stripePaymentLinkId, params);
+            RequestOptions options = requestOptions(stripeAccountId);
+            if (options == null) {
+                client.v1().paymentLinks().update(stripePaymentLinkId, params);
+            } else {
+                client.v1().paymentLinks().update(stripePaymentLinkId, params, options);
+            }
         } catch (StripeException e) {
             throw new PaymentExceptions.PaymentGatewayException(
                     "Falha ao desativar link de pagamento no provedor");
+        }
+    }
+
+    @Override
+    public StripeAccountState createExpressAccount(CreateExpressAccountCommand command) {
+        StripeClient client = requireClient();
+        AccountCreateParams.Capabilities capabilities = AccountCreateParams.Capabilities.builder()
+                .setCardPayments(AccountCreateParams.Capabilities.CardPayments.builder()
+                        .setRequested(true)
+                        .build())
+                .setPixPayments(AccountCreateParams.Capabilities.PixPayments.builder()
+                        .setRequested(true)
+                        .build())
+                .setTransfers(AccountCreateParams.Capabilities.Transfers.builder()
+                        .setRequested(true)
+                        .build())
+                .build();
+        AccountCreateParams.Builder builder = AccountCreateParams.builder()
+                .setType(AccountCreateParams.Type.EXPRESS)
+                .setCountry(command.country())
+                .setDefaultCurrency("brl")
+                .setCapabilities(capabilities)
+                .putMetadata(META_USER_ID, command.userId());
+        if (command.email() != null && !command.email().isBlank()) {
+            builder.setEmail(command.email());
+        }
+        try {
+            Account account = client.v1().accounts().create(builder.build());
+            return parseAccountState(account);
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao criar conta de recebimento no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public StripeAccountState retrieveAccount(String stripeAccountId) {
+        StripeClient client = requireClient();
+        if (stripeAccountId == null || stripeAccountId.isBlank()) {
+            throw new PaymentExceptions.BadRequestException("stripeAccountId é obrigatório");
+        }
+        try {
+            return parseAccountState(client.v1().accounts().retrieve(stripeAccountId));
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao consultar conta de recebimento no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public String createAccountOnboardingLink(String stripeAccountId, String refreshUrl, String returnUrl) {
+        StripeClient client = requireClient();
+        AccountLinkCreateParams params = AccountLinkCreateParams.builder()
+                .setAccount(stripeAccountId)
+                .setType(AccountLinkCreateParams.Type.ACCOUNT_ONBOARDING)
+                .setRefreshUrl(refreshUrl)
+                .setReturnUrl(returnUrl)
+                .build();
+        try {
+            AccountLink link = client.v1().accountLinks().create(params);
+            if (link == null || link.getUrl() == null || link.getUrl().isBlank()) {
+                throw new PaymentExceptions.PaymentGatewayException(
+                        "Resposta inválida do provedor de pagamento");
+            }
+            return link.getUrl();
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao iniciar cadastro de recebimento no provedor de pagamento");
+        }
+    }
+
+    @Override
+    public String createAccountLoginLink(String stripeAccountId) {
+        StripeClient client = requireClient();
+        if (stripeAccountId == null || stripeAccountId.isBlank()) {
+            throw new PaymentExceptions.BadRequestException("stripeAccountId é obrigatório");
+        }
+        try {
+            LoginLink link = client.v1().accounts().loginLinks().create(
+                    stripeAccountId, AccountLoginLinkCreateParams.builder().build());
+            if (link == null || link.getUrl() == null || link.getUrl().isBlank()) {
+                throw new PaymentExceptions.PaymentGatewayException(
+                        "Resposta inválida do provedor de pagamento");
+            }
+            return link.getUrl();
+        } catch (StripeException e) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Falha ao abrir o painel de recebimentos no provedor de pagamento");
         }
     }
 
@@ -359,9 +497,24 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
 
     @Override
     public StripeWebhookEvent verifyAndParseWebhook(String payload, String signatureHeader) {
-        if (webhookSecret == null || webhookSecret.isBlank()) {
-            throw new PaymentExceptions.PaymentGatewayNotConfiguredException(
-                    "Webhook indisponível: Stripe não configurado");
+        return verifyAndParseWebhook(payload, signatureHeader, webhookSecret,
+                "Webhook indisponível: Stripe não configurado");
+    }
+
+    @Override
+    public StripeWebhookEvent verifyAndParseConnectWebhook(String payload, String signatureHeader) {
+        return verifyAndParseWebhook(payload, signatureHeader, connectWebhookSecret,
+                "Webhook indisponível: Stripe Connect não configurado");
+    }
+
+    private StripeWebhookEvent verifyAndParseWebhook(
+            String payload,
+            String signatureHeader,
+            String secret,
+            String notConfiguredMessage
+    ) {
+        if (secret == null || secret.isBlank()) {
+            throw new PaymentExceptions.PaymentGatewayNotConfiguredException(notConfiguredMessage);
         }
         if (payload == null || signatureHeader == null || signatureHeader.isBlank()) {
             throw new PaymentExceptions.InvalidWebhookSignatureException(
@@ -370,7 +523,7 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
 
         Event event;
         try {
-            event = Webhook.constructEvent(payload, signatureHeader, webhookSecret);
+            event = Webhook.constructEvent(payload, signatureHeader, secret);
         } catch (SignatureVerificationException e) {
             throw new PaymentExceptions.InvalidWebhookSignatureException(
                     "Assinatura do webhook inválida");
@@ -400,6 +553,28 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
                 metadataUserId = trimToNull(text(dataObject.get("client_reference_id")));
             }
 
+            String connectedAccountId = trimToNull(text(root.get("account")));
+            if (connectedAccountId == null) {
+                connectedAccountId = trimToNull(event.getAccount());
+            }
+            boolean accountEvent = eventType != null && eventType.startsWith("account.");
+            JsonNode requirementsNode = dataObject.path("requirements");
+            List<String> requirementsDue = extractStringList(requirementsNode.get("currently_due"));
+            List<String> pastDue = extractStringList(requirementsNode.get("past_due"));
+            List<String> allDue = new ArrayList<>(requirementsDue);
+            for (String item : pastDue) {
+                if (!allDue.contains(item)) {
+                    allDue.add(item);
+                }
+            }
+            Boolean accountDeleted = accountEvent
+                    ? Boolean.FALSE
+                    : null;
+            if ("account.application.deauthorized".equals(eventType)
+                    || (dataObject.has("deleted") && dataObject.path("deleted").asBoolean(false))) {
+                accountDeleted = Boolean.TRUE;
+            }
+
             return new StripeWebhookEvent(
                     event.getId(),
                     eventType,
@@ -413,12 +588,82 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
                     checkoutSessionId,
                     metadataUserId,
                     metadata.get(META_PLAN_CODE),
-                    metadata.get(META_CYCLE)
+                    metadata.get(META_CYCLE),
+                    connectedAccountId,
+                    boolValue(dataObject.get("charges_enabled")),
+                    boolValue(dataObject.get("payouts_enabled")),
+                    boolValue(dataObject.get("details_submitted")),
+                    accountDeleted,
+                    allDue,
+                    trimToNull(text(dataObject.get("disabled_reason"))),
+                    trimToNull(text(dataObject.get("country"))),
+                    trimToNull(text(dataObject.get("email")))
             );
+        } catch (PaymentExceptions.PaymentGatewayException e) {
+            throw e;
         } catch (Exception e) {
             throw new PaymentExceptions.InvalidWebhookPayloadException(
                     "Payload do webhook inválido");
         }
+    }
+
+    private StripeAccountState parseAccountState(Account account) {
+        if (account == null || account.getId() == null || account.getId().isBlank()) {
+            throw new PaymentExceptions.PaymentGatewayException(
+                    "Resposta inválida do provedor de pagamento");
+        }
+        List<String> requirements = new ArrayList<>();
+        String disabledReason = null;
+        if (account.getRequirements() != null) {
+            if (account.getRequirements().getCurrentlyDue() != null) {
+                requirements.addAll(account.getRequirements().getCurrentlyDue());
+            }
+            if (account.getRequirements().getPastDue() != null) {
+                for (String item : account.getRequirements().getPastDue()) {
+                    if (!requirements.contains(item)) {
+                        requirements.add(item);
+                    }
+                }
+            }
+            disabledReason = trimToNull(account.getRequirements().getDisabledReason());
+        }
+        return new StripeAccountState(
+                account.getId(),
+                Boolean.TRUE.equals(account.getChargesEnabled()),
+                Boolean.TRUE.equals(account.getPayoutsEnabled()),
+                Boolean.TRUE.equals(account.getDetailsSubmitted()),
+                requirements,
+                disabledReason,
+                trimToNull(account.getCountry()),
+                trimToNull(account.getEmail())
+        );
+    }
+
+    private RequestOptions requestOptions(String stripeAccountId) {
+        if (stripeAccountId == null || stripeAccountId.isBlank()) {
+            return null;
+        }
+        return RequestOptions.builder().setStripeAccount(stripeAccountId).build();
+    }
+
+    private List<String> extractStringList(JsonNode node) {
+        List<String> values = new ArrayList<>();
+        if (node != null && node.isArray()) {
+            node.forEach(item -> {
+                String value = text(item);
+                if (value != null) {
+                    values.add(value);
+                }
+            });
+        }
+        return values;
+    }
+
+    private Boolean boolValue(JsonNode node) {
+        if (node == null || node.isNull() || !node.isBoolean()) {
+            return null;
+        }
+        return node.asBoolean();
     }
 
     private StripeClient requireClient() {

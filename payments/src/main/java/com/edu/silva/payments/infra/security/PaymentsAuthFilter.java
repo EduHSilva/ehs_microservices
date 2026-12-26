@@ -39,7 +39,8 @@ public class PaymentsAuthFilter extends OncePerRequestFilter {
         String path = normalizePath(request.getRequestURI());
         boolean adminPath = path.equals("/admin") || path.startsWith("/admin/");
         boolean userPath = path.equals("/plans") || path.startsWith("/plans/")
-                || path.equals("/subscriptions") || path.startsWith("/subscriptions/");
+                || path.equals("/subscriptions") || path.startsWith("/subscriptions/")
+                || path.equals("/connect") || path.startsWith("/connect/");
         if (!adminPath && !userPath) {
             filterChain.doFilter(request, response);
             return;
