@@ -1,30 +1,36 @@
 # Payments
 
-Serviço de pagamentos do EHS: **links de pagamento avulsos do Stripe** para os orçamentos (fluxo orquestrado pelo `budgets`) e **fundação de assinaturas** (catálogo de planos, Checkout/Portal do Stripe, webhooks de assinatura/fatura, entitlements internos e administração de assinaturas).
+Serviço de pagamentos do EHS: **links de pagamento avulsos do Stripe** para os orçamentos (fluxo orquestrado pelo `budgets`, com **Stripe Connect Express + direct charge** e taxa estimada embutida) e **fundação de assinaturas** (catálogo de planos, Checkout/Portal do Stripe, webhooks de assinatura/fatura, entitlements internos e administração de assinaturas).
 
 ## Estado atual
 
-- Porta `8282`; banco `payments` (PostgreSQL, Flyway `V1__init.sql` + `V2__payment_links.sql` + `V3__subscriptions.sql`, `ddl-auto=validate`); registrado no Eureka.
+- Porta `8282`; banco `payments` (PostgreSQL, Flyway `V1__init.sql` + `V2__payment_links.sql` + `V3__subscriptions.sql` + `V4__connect_accounts.sql`, `ddl-auto=validate`); registrado no Eureka.
 - Tabelas:
-  - `payment_links` e `payment_webhook_events` (links avulsos dos orçamentos e idempotência de webhooks — compartilhada entre links e assinaturas).
+  - `payment_links` e `payment_webhook_events` (links avulsos dos orçamentos e idempotência de webhooks — compartilhada entre links, assinaturas e Connect). `payment_links` guarda `base_amount_cents`, `fee_amount_cents`, `amount_cents = base + fee` e `stripe_account_id` (conta conectada dona do recebimento).
+  - `connected_accounts` (uma conta Stripe Connect Express por usuário: id opaco da conta, status de charges/payouts/onboarding, requisitos pendentes, motivo de bloqueio, país e e-mail; nenhum dado bancário/cartão).
   - `plans` (catálogo `FINANCES`/`BUDGETS`/`ALL`, preços em centavos por ciclo, `trial_days`, `entitled_apps`; seed no boot via `PlanCatalogSeeder`, também no perfil `test`).
   - `stripe_customers` (mapa 1:1 `user_id` ↔ `stripe_customer_id`).
   - `subscriptions` (usuário, plano, ciclo, status, ids opacos do Stripe, datas de período/carência/trial, `cancel_at_period_end`, id/expiração da sessão de checkout).
-- **Nenhum dado de cartão** é recebido, armazenado ou trafegado (checkout e portal são hospedados pelo Stripe); não há payload completo do Stripe no banco, apenas metadados/ids/status/datas e ids de eventos processados.
+- **Nenhum dado de cartão** é recebido, armazenado ou trafegado (checkout, onboarding e portal são hospedados pelo Stripe); não há payload completo do Stripe no banco, apenas metadados/ids/status/datas e ids de eventos processados.
 - `GET /` → texto `"Payment service on"` (via gateway: `GET /payments/`); `GET /actuator/health` expõe `health,info,metrics,loggers,logfile`.
-- Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o serviço sobe e health/ping funcionam; geração de link, webhook, checkout, portal e ações administrativas no Stripe respondem **503**. `GET /plans`, `GET /subscriptions/me`, `GET /internal/entitlements` e `GET /admin/subscriptions` continuam funcionando.
+- Sem `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` o serviço sobe e health/ping funcionam; geração de link, webhook principal, checkout, portal e ações administrativas no Stripe respondem **503**. `GET /connect/account` funciona (retorna status vazio + taxa configurada); `POST /connect/onboarding`/`dashboard` respondem **503** sem `STRIPE_SECRET_KEY`; `POST /webhooks/stripe/connect` responde **503** sem `STRIPE_CONNECT_WEBHOOK_SECRET`. `GET /plans`, `GET /subscriptions/me`, `GET /internal/entitlements` e `GET /admin/subscriptions` continuam funcionando.
 
 ## Arquitetura do fluxo
 
-### Links de pagamento (orçamentos)
+### Links de pagamento (orçamentos) com Stripe Connect
 
 ```
+prestador -> gateway -> payments GET /payments/connect/account
+prestador -> gateway -> payments POST /payments/connect/onboarding -> Stripe Account Link (Express)
+Stripe -> payments POST /payments/webhooks/stripe/connect (account.updated / account.application.deauthorized)
 frontend -> budgets POST /budgets/{id}/payment-link
 budgets -> payments POST /internal/payment-links (X-Internal-Token)
-payments -> Stripe API (Payment Link BRL, item inline, quantidade 1)
-Stripe -> payments POST /payments/webhooks/stripe (público no gateway, só este caminho)
+payments -> Stripe API (Payment Link BRL criado na conta conectada com Stripe-Account; 1 item base + 1 item taxa estimada)
+Stripe -> payments POST /payments/webhooks/stripe/connect (eventos do checkout da conta conectada)
 payments -> budgets POST /internal/budgets/payment-status (X-Internal-Token)
 ```
+
+- O dinheiro do link vai direto para a **conta Stripe Connect Express do prestador** (direct charge); a conta da plataforma não retém o valor. O link aceita **cartão e Pix** e embute a estimativa de taxa de cartão como item separado no valor total, para o prestador receber o valor cheio do orçamento (ver “Taxa embutida” abaixo).
 
 ### Assinaturas
 
@@ -42,27 +48,55 @@ ADMIN -> gateway -> payments /payments/admin/subscriptions...
 
 Rotas internas (`/internal/**`) não são expostas pelo gateway (404). Todas exigem `X-Internal-Token` igual a `INTERNAL_TOKEN` (comparação em tempo constante; token ausente/errado/blank → **403** `{"message":"Acesso interno não autorizado"}`).
 
-Rotas de usuário (`/plans*`, `/subscriptions*`) exigem `X-User-ID` com UUID válido; rotas ADMIN (`/admin*`) exigem `X-User-ID` e `X-User-Roles` contendo `ADMIN` (separado por vírgula, case-insensitive). Sem `X-User-ID`/UUID inválido → **401** `{"message":"Não autenticado"}`; sem `ADMIN` em `/admin` → **403** `{"message":"Acesso restrito a administradores"}`. No gateway, o JWT é validado e o gateway injeta `X-User-ID`/`X-User-Roles` (headers forjados pelo cliente são removidos); o `payments` revalida os headers como segunda camada e **nunca aceita `userId` do corpo/query em rotas de usuário**. Em `/admin/subscriptions`, `userId` é apenas filtro de consulta e a autorização continua sendo pelo `X-User-Roles`.
+Rotas de usuário (`/plans*`, `/subscriptions*`, `/connect*`) exigem `X-User-ID` com UUID válido; rotas ADMIN (`/admin*`) exigem `X-User-ID` e `X-User-Roles` contendo `ADMIN` (separado por vírgula, case-insensitive). Sem `X-User-ID`/UUID inválido → **401** `{"message":"Não autenticado"}`; sem `ADMIN` em `/admin` → **403** `{"message":"Acesso restrito a administradores"}`. No gateway, o JWT é validado e o gateway injeta `X-User-ID`/`X-User-Roles` (headers forjados pelo cliente são removidos); o `payments` revalida os headers como segunda camada e **nunca aceita `userId` do corpo/query em rotas de usuário**. Em `/admin/subscriptions`, `userId` é apenas filtro de consulta e a autorização continua sendo pelo `X-User-Roles`.
+
+### Stripe Connect (recebimento direto do prestador)
+
+- `GET /connect/account` (usuário autenticado; externo `/payments/connect/account`) — status da conta Connect do usuário. Se não existir conta, retorna status vazio sem criar. Se existir, tenta atualizar o estado no Stripe em best-effort (falha mantém o último estado conhecido) e devolve:
+  ```json
+  {
+    "accountExists": true,
+    "ready": true,
+    "chargesEnabled": true,
+    "payoutsEnabled": true,
+    "detailsSubmitted": true,
+    "requirementsDue": [],
+    "disabledReason": null,
+    "country": "BR",
+    "cardFeePercent": 3.99,
+    "cardFeeFixedCents": 39
+  }
+  ```
+  `ready` = `chargesEnabled` (conta apta a receber links). Sem conta: `accountExists=false`, demais booleanos `false`, `requirementsDue=[]`, `country=null`, taxa configurada.
+- `POST /connect/onboarding` (usuário autenticado; externo `/payments/connect/onboarding`) — cria a conta Express na primeira chamada (e-mail do `users` em best-effort; país de `PAYMENTS_CONNECT_COUNTRY`; capabilities `card_payments`, `pix_payments` e `transfers`) e gera um novo link de onboarding do Stripe. Resposta `200`: `{ "url": "https://connect.stripe.com/..." }` (não logada). Sem `STRIPE_SECRET_KEY` → **503**; falha do Stripe → **502**.
+- `POST /connect/dashboard` (usuário autenticado; externo `/payments/connect/dashboard`) — gera link de login no painel Express do prestador para gerenciar recebimentos/saques. Resposta `200`: `{ "url": "..." }`. Sem conta Connect → **404** `Conta de recebimento ainda não cadastrada`; sem chave Stripe → **503**; falha do Stripe → **502**.
+- As rotas `/connect/**` são autenticadas no gateway (não públicas) e o `payments` exige `X-User-ID`; o usuário só acessa a própria conta (uma conta por usuário).
 
 ### Links de pagamento e webhook
 
 - `POST /internal/payment-links` — cria/reaproveita link de pagamento para um orçamento.
-  Corpo: `{ "budgetId": uuid, "userId": uuid, "approvalToken": uuid?, "clientName": string?, "clientEmail": string?, "amountCents": >0, "currency": "BRL", "description": string?, "returnUrl": url? }`.
+  Corpo: `{ "budgetId": uuid, "userId": uuid, "approvalToken": uuid?, "clientName": string?, "clientEmail": string?, "amountCents": >0, "currency": "BRL", "description": string?, "returnUrl": url? }`. `amountCents` é o **valor base** do orçamento (o `payments` calcula a taxa embutida e o total).
   - Moeda normalizada em maiúsculas; apenas `BRL` é aceito; campos têm limites de tamanho e `returnUrl` exige `http/https`.
-  - Idempotente por orçamento/usuário: se existe link `ACTIVE`, devolve o mesmo link sem chamar o Stripe; se existe `PAID`, responde **409**; links anteriores `CANCELED`/`EXPIRED` são desativados no Stripe em best-effort e um novo `ACTIVE` é criado.
-  - Resposta (`200`): `{ "id", "budgetId", "stripePaymentLinkId", "url", "amountCents", "currency", "status", "paidAt", "createdAt" }`.
+  - Exige conta Connect pronta para o usuário: sem conta → **409** `Cadastre seus recebimentos no Stripe em Configurações > Pagamentos antes de gerar links de pagamento`; conta não pronta (`chargesEnabled=false`) → **409** `Conclua o cadastro de recebimentos no Stripe em Configurações > Pagamentos para gerar links de pagamento`.
+  - Idempotente por orçamento/usuário: se existe link `ACTIVE`, devolve o mesmo link sem chamar o Stripe; se existe `PAID`, responde **409**; links anteriores `CANCELED`/`EXPIRED` são desativados no Stripe em best-effort (na conta conectada do link) e um novo `ACTIVE` é criado.
+  - **Taxa embutida (gross-up)**: `total = ceil((base + fixo) / (1 - percentual/100))` em centavos, com `fee = total - base`. Padrão `3.99%` + `39` centavos (`PAYMENTS_CONNECT_FEE_PERCENT`/`PAYMENTS_CONNECT_FEE_FIXED_CENTS`; ambos `0` desligam a taxa). O Payment Link é criado na conta conectada (`Stripe-Account`) com item base + item “Taxa de pagamento (cartão)” (quando `fee > 0`), métodos `card` e `pix`, quantidade 1.
+  - Resposta (`200`): `{ "id", "budgetId", "stripePaymentLinkId", "url", "amountCents", "baseAmountCents", "feeAmountCents", "currency", "status", "paidAt", "createdAt" }` (`amountCents = baseAmountCents + feeAmountCents`).
   - Falha de configuração do Stripe → **503**; erro/indisponibilidade do Stripe → **502** (mensagem genérica, sem detalhes internos).
 - `GET /internal/payment-links?budgetId=&userId=` — devolve o link mais recente do orçamento/usuário (com status atual) ou **404** se não houver.
-- `POST /webhooks/stripe` — webhook público (externo via gateway: `POST /payments/webhooks/stripe`). Recebe o corpo cru e o header `Stripe-Signature`.
+- `POST /webhooks/stripe` — webhook público da plataforma (externo via gateway: `POST /payments/webhooks/stripe`). Recebe o corpo cru e `Stripe-Signature` assinado com `STRIPE_WEBHOOK_SECRET`. Trata assinaturas/faturas e links legados sem conta conectada.
+- `POST /webhooks/stripe/connect` — webhook público do **Stripe Connect** (externo via gateway: `POST /payments/webhooks/stripe/connect`). Recebe o corpo cru e `Stripe-Signature` assinado com `STRIPE_CONNECT_WEBHOOK_SECRET`. Segredo ausente → **503**; assinatura inválida/ausente → **400**; evento processado/ignorado → **200** (`{"received":true}`).
+  - **Eventos de conta conectada**: `account.updated` atualiza `charges_enabled`, `payouts_enabled`, `details_submitted`, requisitos pendentes, motivo de bloqueio, país e e-mail; `account.application.deauthorized` (ou conta deletada no evento) marca a conta como desconectada (`chargesEnabled=false`, `payoutsEnabled=false`, `requirementsDue=[]`, `disabledReason="Conta desconectada"`). Eventos de conta de outra conta desconhecida são ignorados (200); idempotência por `event_id`.
+  - **Eventos de link de pagamento** (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `checkout.session.async_payment_failed`): localizam o link pelo `stripePaymentLinkId` e só aplicam se o `account` do evento for **igual** ao `stripe_account_id` do link (evita evento de outra conta conectada); seguem as mesmas regras de status/valor/moeda/callback do webhook principal abaixo.
+- Regras dos eventos de link de pagamento (aplicam-se aos dois endpoints de webhook):
   - Assinatura inválida/ausente → **400**; segredo não configurado → **503**; evento processado ou ignorado com sucesso → **200** (`{"received":true}`).
-  - **Eventos de link de pagamento**: `checkout.session.completed` só marca o link como `PAID` quando `payment_status=paid` (e sem assinatura no evento); `checkout.session.async_payment_succeeded` também marca `PAID`. `checkout.session.expired` (com `payment_link` no objeto) marca o link `ACTIVE` como `EXPIRED` e `checkout.session.async_payment_failed` marca como `CANCELED`. Confere valor (`amount_total`) e moeda quando presentes no evento de `PAID`; divergência não marca `PAID`.
+  - **Eventos de link de pagamento**: `checkout.session.completed` só marca o link como `PAID` quando `payment_status=paid` (e sem assinatura no evento); `checkout.session.async_payment_succeeded` também marca `PAID`. `checkout.session.expired` (com `payment_link` no objeto) marca o link `ACTIVE` como `EXPIRED` e `checkout.session.async_payment_failed` marca como `CANCELED`. Confere valor (`amount_total` — total com taxa) e moeda quando presentes no evento de `PAID`; divergência não marca `PAID`. Confere a conta conectada do evento quando o link tem `stripe_account_id`.
   - **Eventos de assinatura/fatura**: `checkout.session.completed` com `subscription`, `checkout.session.expired` de sessão de assinatura (sem `payment_link`), `customer.subscription.created/updated/deleted`, `invoice.paid`, `invoice.payment_failed` são encaminhados ao fluxo de assinaturas: o `payments` re-busca o estado canônico da assinatura no Stripe (`retrieveSubscription`), aplica o status local, vincula a assinatura à linha `PENDING` do checkout (por `stripe_checkout_session_id`, ou reaproveita `PENDING` do mesmo usuário/plano/ciclo ainda sem vínculo) ou cria a linha a partir de metadata (`userId`, `planCode`, `cycle`) / mapa `stripe_customers` / price id configurado. `checkout.session.expired` de checkout de assinatura marca a linha `PENDING` correspondente como `CANCELED` (sem re-buscar o Stripe).
   - Link desconhecido ou tipo de evento não tratado é registrado como processado e responde **200**; eventos `EXPIRED`/`CANCELED` para links que não estão mais `ACTIVE` são ignorados (o status não é rebaixado).
   - Evento reproduzido (`event_id` já em `payment_webhook_events`) → **200 sem efeito**.
-  - Ao marcar `PAID`, `EXPIRED` ou `CANCELED` em link de pagamento, chama o `budgets` (`POST /internal/budgets/payment-status`) com `{budgetId, paymentLinkId, paymentStatus, paidAt}` (`paidAt` só em `PAID`). Se o callback falhar, o evento **não** é gravado como processado e a resposta é **500** para o Stripe reenviar; o retry reenvia o callback e só então grava o evento. Em `EXPIRED`/`CANCELED` o link do Stripe também é desativado em best-effort.
+  - Ao marcar `PAID`, `EXPIRED` ou `CANCELED` em link de pagamento, chama o `budgets` (`POST /internal/budgets/payment-status`) com `{budgetId, paymentLinkId, paymentStatus, paidAt}` (`paidAt` só em `PAID`). Se o callback falhar, o evento **não** é gravado como processado e a resposta é **500** para o Stripe reenviar; o retry reenvia o callback e só então grava o evento. Em `EXPIRED`/`CANCELED` o link do Stripe também é desativado em best-effort (na conta conectada do link).
   - Em eventos de assinatura, o `event_id` só é gravado depois de o processamento local concluir; falha ao re-buscar/aplicar no Stripe devolve **502/503** e o Stripe reenvia. O estado local é sempre derivado do estado canônico re-buscado no Stripe, nunca do payload do evento.
   - Timeouts curtos (~5 s) nas chamadas ao Stripe/budgets/users.
-- Job agendado de expiração (`@Scheduled`): procura links `ACTIVE` criados há mais que `PAYMENTS_LINK_TTL_DAYS` (padrão 7 dias; `<= 0` desliga) a cada `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` (padrão 300000 = 5 min), notifica o `budgets` com `EXPIRED`, marca o link como `EXPIRED` e desativa o link no Stripe em best-effort. Se o callback falhar, o link permanece `ACTIVE` para nova tentativa no próximo ciclo; um link que falhar não impede os demais.
+- Job agendado de expiração (`@Scheduled`): procura links `ACTIVE` criados há mais que `PAYMENTS_LINK_TTL_DAYS` (padrão 7 dias; `<= 0` desliga) a cada `PAYMENTS_EXPIRATION_CHECK_INTERVAL_MS` (padrão 300000 = 5 min), notifica o `budgets` com `EXPIRED`, marca o link como `EXPIRED` e desativa o link no Stripe em best-effort (na conta conectada). Se o callback falhar, o link permanece `ACTIVE` para nova tentativa no próximo ciclo; um link que falhar não impede os demais.
 
 ### Assinaturas — catálogo, checkout, portal e "me"
 
@@ -143,7 +177,7 @@ FREE (sem assinatura elegível e não-ADMIN):
   },
   "BUDGETS": {
     "plan": "FREE",
-    "features": { "financesIntegration": false, "customPdf": false },
+    "features": { "financesIntegration": false },
     "limits": {}
   },
   "FITNESS": {
@@ -170,7 +204,7 @@ PAY (app coberto por assinatura elegível ou ADMIN):
   },
   "BUDGETS": {
     "plan": "PAY",
-    "features": { "financesIntegration": true, "customPdf": true },
+    "features": { "financesIntegration": true },
     "limits": {}
   },
   "FITNESS": {
@@ -214,9 +248,15 @@ Todas exigem `X-User-ID` + `X-User-Roles` com `ADMIN` (**401** sem identidade, *
 
 | Variável | Propriedade | Descrição |
 | --- | --- | --- |
-| `STRIPE_SECRET_KEY` | `stripe.secret-key` | Chave secreta do Stripe. Vazia = link/checkout/portal/refund/cancel/resync/webhook indisponíveis (503). |
-| `STRIPE_WEBHOOK_SECRET` | `stripe.webhook-secret` | Segredo do endpoint de webhook (assinatura `Stripe-Signature`). Vazio = webhook 503. |
+| `STRIPE_SECRET_KEY` | `stripe.secret-key` | Chave secreta do Stripe. Vazia = link/connect onboarding/dashboard/checkout/portal/refund/cancel/resync/webhook indisponíveis (503). |
+| `STRIPE_WEBHOOK_SECRET` | `stripe.webhook-secret` | Segredo do webhook principal `/webhooks/stripe` (assinatura `Stripe-Signature`). Vazio = webhook 503. |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` | `stripe.connect-webhook-secret` | Segredo do webhook Connect `/webhooks/stripe/connect` (endpoint separado no painel Stripe). Vazio = webhook Connect 503. |
 | `STRIPE_API_BASE` | `stripe.api-base` | Opcional; sobrescreve a base da API Stripe (testes/mock). Vazio = padrão do SDK. |
+| `PAYMENTS_CONNECT_COUNTRY` | `payments.connect.country` | País das contas Express (`BR` padrão; precisa ter 2 letras). |
+| `PAYMENTS_CONNECT_REFRESH_URL` | `payments.connect.refresh-url` | URL de retorno do onboarding quando o link expira/é interrompido. Vazia = `SERVER_URL/app/budgets/settings/payments?connect=refresh`. |
+| `PAYMENTS_CONNECT_RETURN_URL` | `payments.connect.return-url` | URL de retorno do onboarding ao concluir. Vazia = `SERVER_URL/app/budgets/settings/payments?connect=return`. |
+| `PAYMENTS_CONNECT_FEE_PERCENT` | `payments.connect.fee-percent` | Percentual estimado da taxa de cartão embutido no link (padrão `3.99`; faixa `0..99.99`; `0` com fixo `0` desliga a taxa). |
+| `PAYMENTS_CONNECT_FEE_FIXED_CENTS` | `payments.connect.fee-fixed-cents` | Parte fixa em centavos da taxa estimada embutida (padrão `39` = R$ 0,39; negativo falha o boot). |
 | `STRIPE_PRICE_FINANCES_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.finances.monthly/quarterly/yearly` | Price IDs do Stripe do plano `FINANCES` por ciclo. Vazio = checkout desse par responde 503. |
 | `STRIPE_PRICE_BUDGETS_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.budgets.monthly/quarterly/yearly` | Price IDs do plano `BUDGETS` por ciclo. |
 | `STRIPE_PRICE_FITNESS_MONTHLY` / `_QUARTERLY` / `_YEARLY` | `stripe.price.fitness.monthly/quarterly/yearly` | Price IDs do plano `FITNESS` por ciclo (R$ 50/mês; trimestral/anual com os mesmos descontos gerais). |
@@ -236,22 +276,23 @@ Todas exigem `X-User-ID` + `X-User-Roles` com `ADMIN` (**401** sem identidade, *
 
 ## Segurança
 
-- Nenhum dado de cartão é recebido, armazenado ou trafegado; checkout e portal são hospedados pelo Stripe. Apenas ids opacos do Stripe, plano, ciclo, status, datas e metadados ficam no banco.
-- Segredos, tokens, URLs de checkout/portal e valores/ids de cobrança não são registrados em log nem expostos em OpenAPI/erros. Respostas de erro são genéricas (`502`/`503`).
-- Rotas de usuário derivam o usuário exclusivamente de `X-User-ID` (injetado pelo gateway a partir do JWT); nunca aceitam `userId` do corpo/query. Usuário só enxerga a própria assinatura/portal/entitlements.
-- Rotas `ADMIN` exigem `X-User-Roles` contendo `ADMIN` (gateway bloqueia `/payments/admin/**` para não-ADMIN com **403** e o serviço revalida com **403**); rotas `/internal/**` não são expostas pelo gateway (404) e exigem `X-Internal-Token`. O webhook continua sendo o único caminho público do serviço no gateway.
-- O webhook rejeita payload sem assinatura válida (400) e é idempotente por `event_id`; para assinaturas o estado local nunca confia no payload, sempre re-busca o estado canônico no Stripe.
-- LGPD: a função `lgpd_purge_user` do banco `payments` apaga `payment_links`, `subscriptions` e `stripe_customers` do titular por `user_id` (metadados do cliente incluídos) e é instalada no boot; `payment_webhook_events` não tem dados pessoais (só ids de eventos). A função SQL **não** chama o Stripe: o Stripe Customer/assinatura/faturas permanecem na conta Stripe após a purga local (limitação operacional — ver abaixo).
+- Nenhum dado de cartão é recebido, armazenado ou trafegado; checkout, onboarding e portal são hospedados pelo Stripe. Apenas ids opacos do Stripe (incluindo `stripe_account_id`), plano, ciclo, status, datas e metadados ficam no banco; nenhum dado bancário do prestador é armazenado.
+- Segredos, tokens, URLs de checkout/portal/onboarding/dashboard e valores/ids de cobrança não são registrados em log nem expostos em OpenAPI/erros. Respostas de erro são genéricas (`502`/`503`); mensagens de 409 do Connect orientam o usuário a configurar recebimentos.
+- Rotas de usuário derivam o usuário exclusivamente de `X-User-ID` (injetado pelo gateway a partir do JWT); nunca aceitam `userId` do corpo/query. Usuário só enxerga a própria conta Connect/assinatura/portal/entitlements.
+- Rotas `ADMIN` exigem `X-User-Roles` contendo `ADMIN` (gateway bloqueia `/payments/admin/**` para não-ADMIN com **403** e o serviço revalida com **403**); rotas `/internal/**` não são expostas pelo gateway (404) e exigem `X-Internal-Token`. No gateway, os únicos caminhos públicos do `payments` são os webhooks do Stripe (`/payments/webhooks/stripe` e `/payments/webhooks/stripe/connect`).
+- Os webhooks rejeitam payload sem assinatura válida (400), são idempotentes por `event_id` e usam segredos separados (plataforma x Connect); eventos de link/checkout só são aceitos quando a conta conectada do evento coincide com a do link, e `account.*` só atualiza a conta conectada correspondente. Para assinaturas o estado local nunca confia no payload, sempre re-busca o estado canônico no Stripe.
+- LGPD: a função `lgpd_purge_user` do banco `payments` apaga `payment_links`, `subscriptions`, `stripe_customers` e `connected_accounts` do titular por `user_id` (metadados do cliente incluídos) e é instalada no boot; `payment_webhook_events` não tem dados pessoais (só ids de eventos). A função SQL **não** chama o Stripe: o Stripe Customer/assinaturas/faturas e a conta Express permanecem na conta Stripe após a purga local (limitação operacional — ver abaixo).
 
 ## Limitações conhecidas
 
-- Fase 1 é a fundação de assinaturas: os entitlements são calculados e expostos, mas os apps de produto (`finances`, `budgets`, `fitness`) ainda não aplicam os bloqueios/limites (fase 2). `STUDY` não está no catálogo nem nos entitlements.
-- Links de pagamento avulsos: a expiração é por tempo desde a criação (`PAYMENTS_LINK_TTL_DAYS`); não há cancelamento manual pelo usuário nem reativação do mesmo link no Stripe (ao gerar um novo, os anteriores `CANCELED`/`EXPIRED` são desativados em best-effort). Eventos `payment_intent.payment_failed` não são tratados para links (o `async_payment_failed` cobre a falha assíncrona do checkout).
+- Os apps de produto consomem os entitlements (Finanças, Fitness e Orçamentos aplicam seus gates/features); `STUDY` não está no catálogo nem nos entitlements.
+- Links de pagamento avulsos: exigem conta Connect Express pronta (`chargesEnabled=true`); sem onboarding concluído o endpoint retorna 409 e o prestador precisa concluir o cadastro em Configurações > Pagamentos. A expiração é por tempo desde a criação (`PAYMENTS_LINK_TTL_DAYS`); não há cancelamento manual pelo usuário nem reativação do mesmo link no Stripe (ao gerar um novo, os anteriores `CANCELED`/`EXPIRED` são desativados em best-effort). Eventos `payment_intent.payment_failed` não são tratados para links (o `async_payment_failed` cobre a falha assíncrona do checkout).
+- Stripe Connect: a taxa embutida é uma **estimativa de cartão** (padrão 3,99% + R$ 0,39) calculada no servidor e cobrada do cliente como item separado; o link aceita cartão e Pix, então pagamentos via Pix também saem com o acréscimo (o valor exato da taxa Stripe é debitado da conta conectada, não da plataforma). Ajuste `PAYMENTS_CONNECT_FEE_*` conforme o custo real. O recebimento é direct charge na conta Express do prestador; a plataforma não retém saldo. Contas Express exigem que a plataforma tenha Connect habilitado e que o webhook Connect esteja configurado no painel.
 - Assinaturas: sem portal/checkout configurados no dashboard do Stripe (produtos/preços/portal) o fluxo responde 503/502; o serviço não provisiona Price IDs (vêm de env). O portal responde 404 enquanto o usuário não tiver Stripe Customer criado por um checkout.
 - Sem cache de entitlements: cada consulta lê assinaturas/planos e, na rota interna, consulta `users` em best-effort (timeout curto).
-- `lgpd_purge_user` purga apenas o banco local (`subscriptions`/`stripe_customers`); a exclusão do Stripe Customer e de assinaturas/faturas no Stripe precisa ser feita fora do fluxo SQL (painel/API do Stripe ou rotina operacional futura). Eventos de webhook já processados permanecem em `payment_webhook_events` sem dados pessoais.
+- `lgpd_purge_user` purga apenas o banco local (`subscriptions`/`stripe_customers`/`connected_accounts`); a exclusão do Stripe Customer, assinaturas/faturas e conta Express no Stripe precisa ser feita fora do fluxo SQL (painel/API do Stripe ou rotina operacional futura). Eventos de webhook já processados permanecem em `payment_webhook_events` sem dados pessoais.
 - A listagem ADMIN carrega as assinaturas filtradas por plano/ciclo/usuário e aplica o filtro de status efetivo em memória antes de paginar (adequado ao volume atual; pode migrar para consulta SQL quando crescer).
-- Em produção é necessário cadastrar a URL pública `https://<domínio>/payments/webhooks/stripe` no painel do Stripe (eventos de checkout, assinatura e fatura) e configurar as chaves live/segredo do webhook.
+- Em produção é necessário cadastrar no painel do Stripe **dois** webhooks públicos: `https://<domínio>/payments/webhooks/stripe` (eventos de assinatura/fatura e links da plataforma) e `https://<domínio>/payments/webhooks/stripe/connect` (eventos de contas conectadas e checkouts dos links direct charge), cada um com seu signing secret (`STRIPE_WEBHOOK_SECRET` e `STRIPE_CONNECT_WEBHOOK_SECRET`), além das chaves live/connect habilitadas.
 
 ## Build e testes
 

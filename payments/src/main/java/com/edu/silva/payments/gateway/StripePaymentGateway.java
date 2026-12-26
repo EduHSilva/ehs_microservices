@@ -1,6 +1,7 @@
 package com.edu.silva.payments.gateway;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -8,9 +9,19 @@ public interface StripePaymentGateway {
 
     CreatedPaymentLink createPaymentLink(CreatePaymentLinkCommand command);
 
-    void deactivatePaymentLink(String stripePaymentLinkId);
+    void deactivatePaymentLink(String stripePaymentLinkId, String stripeAccountId);
 
     StripeWebhookEvent verifyAndParseWebhook(String payload, String signatureHeader);
+
+    StripeWebhookEvent verifyAndParseConnectWebhook(String payload, String signatureHeader);
+
+    StripeAccountState createExpressAccount(CreateExpressAccountCommand command);
+
+    StripeAccountState retrieveAccount(String stripeAccountId);
+
+    String createAccountOnboardingLink(String stripeAccountId, String refreshUrl, String returnUrl);
+
+    String createAccountLoginLink(String stripeAccountId);
 
     CreatedCustomer createCustomer(CreateCustomerCommand command);
 
@@ -30,11 +41,26 @@ public interface StripePaymentGateway {
 
     record CreatePaymentLinkCommand(
             Long amountCents,
+            Long baseAmountCents,
+            Long feeAmountCents,
             String currency,
             String productName,
             String productDescription,
-            String returnUrl
+            String returnUrl,
+            String stripeAccountId,
+            String metadataBudgetId,
+            String metadataUserId
     ) {
+        public CreatePaymentLinkCommand(
+                Long amountCents,
+                String currency,
+                String productName,
+                String productDescription,
+                String returnUrl
+        ) {
+            this(amountCents, amountCents, 0L, currency, productName, productDescription,
+                    returnUrl, null, null, null);
+        }
     }
 
     record CreatedPaymentLink(String stripePaymentLinkId, String url) {
@@ -53,8 +79,38 @@ public interface StripePaymentGateway {
             String checkoutSessionId,
             String metadataUserId,
             String metadataPlanCode,
-            String metadataCycle
+            String metadataCycle,
+            String connectedAccountId,
+            Boolean accountChargesEnabled,
+            Boolean accountPayoutsEnabled,
+            Boolean accountDetailsSubmitted,
+            Boolean accountDeleted,
+            List<String> accountRequirementsDue,
+            String accountDisabledReason,
+            String accountCountry,
+            String accountEmail
     ) {
+        public StripeWebhookEvent(
+                String eventId,
+                String eventType,
+                String stripePaymentLinkId,
+                String paymentStatus,
+                Long amountTotal,
+                String currency,
+                String checkoutStatus,
+                String subscriptionId,
+                String customerId,
+                String checkoutSessionId,
+                String metadataUserId,
+                String metadataPlanCode,
+                String metadataCycle
+        ) {
+            this(eventId, eventType, stripePaymentLinkId, paymentStatus, amountTotal, currency,
+                    checkoutStatus, subscriptionId, customerId, checkoutSessionId, metadataUserId,
+                    metadataPlanCode, metadataCycle, null, null, null, null, null, List.of(), null,
+                    null, null);
+        }
+
         public StripeWebhookEvent(
                 String eventId,
                 String eventType,
@@ -67,6 +123,26 @@ public interface StripePaymentGateway {
             this(eventId, eventType, stripePaymentLinkId, paymentStatus, amountTotal, currency,
                     checkoutStatus, null, null, null, null, null, null);
         }
+    }
+
+    record CreateExpressAccountCommand(
+            String userId,
+            String email,
+            String name,
+            String country
+    ) {
+    }
+
+    record StripeAccountState(
+            String stripeAccountId,
+            boolean chargesEnabled,
+            boolean payoutsEnabled,
+            boolean detailsSubmitted,
+            List<String> requirementsDue,
+            String disabledReason,
+            String country,
+            String email
+    ) {
     }
 
     record CreateCustomerCommand(

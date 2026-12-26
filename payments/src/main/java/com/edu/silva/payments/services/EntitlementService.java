@@ -229,8 +229,7 @@ public class EntitlementService {
         map.put(EntitlementApp.BUDGETS, new AppEntitlement(
                 AppEntitlement.PLAN_FREE,
                 features(
-                        "financesIntegration", false,
-                        "customPdf", false
+                        "financesIntegration", false
                 ),
                 Collections.emptyMap()
         ));
@@ -273,8 +272,7 @@ public class EntitlementService {
         map.put(EntitlementApp.BUDGETS, new AppEntitlement(
                 AppEntitlement.PLAN_PAY,
                 features(
-                        "financesIntegration", true,
-                        "customPdf", true
+                        "financesIntegration", true
                 ),
                 Collections.emptyMap()
         ));

@@ -247,6 +247,40 @@ class JwtAuthFilterTest {
     }
 
     @Test
+    void shouldAllowStripeConnectWebhookWithoutTokenOnPayments() {
+        MockServerWebExchange exchange = exchange(
+                "/payments/webhooks/stripe/connect", "payments", null,
+                "X-User-ID", "forged", "X-User-Roles", "ADMIN", "X-App-Scope", "ADMIN");
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+        ServerHttpRequest forwarded = captured.get().getRequest();
+        assertThat(forwarded.getHeaders().getFirst("X-User-ID")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-User-Roles")).isNull();
+        assertThat(forwarded.getHeaders().getFirst("X-App-Scope")).isNull();
+    }
+
+    @Test
+    void shouldAllowStrippedStripeConnectWebhookWithoutTokenOnPayments() {
+        MockServerWebExchange exchange = exchange("/webhooks/stripe/connect", "payments", null);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(captured.get()).isNotNull();
+    }
+
+    @Test
     void shouldNotTreatStripeWebhookPathAsPublicOnAnotherService() {
         MockServerWebExchange exchange = exchange("/payments/webhooks/stripe", "finances", null);
         AtomicReference<ServerWebExchange> captured = new AtomicReference<>();

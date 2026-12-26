@@ -1,6 +1,7 @@
 package com.edu.silva.budgets.infra.exceptions;
 
 import com.edu.silva.common.DefaultResponse;
+import com.edu.silva.budgets.domain.dtos.responses.PlanLimitExceededResponse;
 import lombok.NonNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -62,6 +63,24 @@ public class GlobalExceptionsHandler {
             status = HttpStatus.BAD_GATEWAY;
         }
         return ResponseEntity.status(status).body(new DefaultResponse<Void>(ex.getMessage()));
+    }
+
+    @ExceptionHandler(CustomExceptions.FinanceIntegrationException.class)
+    public ResponseEntity<@NonNull DefaultResponse<Void>> handleFinanceIntegration(
+            CustomExceptions.FinanceIntegrationException ex) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatus());
+        if (status == null || !status.isError()) {
+            status = HttpStatus.BAD_GATEWAY;
+        }
+        return ResponseEntity.status(status).body(new DefaultResponse<Void>(ex.getMessage()));
+    }
+
+    @ExceptionHandler(CustomExceptions.PlanLimitExceededException.class)
+    public ResponseEntity<@NonNull PlanLimitExceededResponse> handlePlanLimitExceeded(
+            CustomExceptions.PlanLimitExceededException ex) {
+        return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED)
+                .body(new PlanLimitExceededResponse(PlanLimitExceededResponse.CODE, ex.getFeature(),
+                        ex.getLimit(), ex.getCurrent(), ex.getMessage()));
     }
 
     @ExceptionHandler(RuntimeException.class)

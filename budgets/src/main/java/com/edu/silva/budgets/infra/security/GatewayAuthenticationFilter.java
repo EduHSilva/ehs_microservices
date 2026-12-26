@@ -59,6 +59,7 @@ public class GatewayAuthenticationFilter extends OncePerRequestFilter {
         }
 
         UserContext.setUser(userId);
+        UserContext.setRoles(request.getHeader(ROLES_HEADER));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
                         userId,

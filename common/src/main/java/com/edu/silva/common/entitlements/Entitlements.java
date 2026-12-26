@@ -97,8 +97,7 @@ public final class Entitlements {
         free.put(APP_BUDGETS, new AppEntitlement(
                 AppEntitlement.PLAN_FREE,
                 Map.of(
-                        "financesIntegration", false,
-                        "customPdf", false
+                        "financesIntegration", false
                 ),
                 Collections.emptyMap()
         ));

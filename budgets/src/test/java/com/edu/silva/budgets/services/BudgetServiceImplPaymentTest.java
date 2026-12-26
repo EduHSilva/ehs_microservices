@@ -50,6 +50,8 @@ class BudgetServiceImplPaymentTest {
     private TenantFilter tenantFilter;
     @Mock
     private PaymentsClient paymentsClient;
+    @Mock
+    private BudgetFinanceSyncService financeSyncService;
 
     private BudgetServiceImpl service;
     private UUID userId;
@@ -62,7 +64,7 @@ class BudgetServiceImplPaymentTest {
     @BeforeEach
     void setUp() {
         service = new BudgetServiceImpl(
-                repository, clientRepository, tenantFilter, paymentsClient,
+                repository, clientRepository, tenantFilter, paymentsClient, financeSyncService,
                 "https://app.example.com", "/app/budgets/approval/", 30);
         userId = UUID.randomUUID();
         budgetId = UUID.randomUUID();
@@ -142,6 +144,8 @@ class BudgetServiceImplPaymentTest {
         assertThat(budget.getPaymentUrl()).isEqualTo("https://checkout.stripe.com/c/pay/plink_123");
         assertThat(budget.getPaymentLinkId()).isEqualTo("plink_123");
         assertThat(budget.getPaymentAmountCents()).isEqualTo(2550L);
+        assertThat(budget.getPaymentBaseAmountCents()).isEqualTo(2550L);
+        assertThat(budget.getPaymentFeeAmountCents()).isZero();
         assertThat(budget.getPaidAt()).isNull();
 
         assertThat(response.getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
@@ -150,6 +154,41 @@ class BudgetServiceImplPaymentTest {
         assertThat(response.getPaidAt()).isNull();
         assertThat(response.getTotal()).isEqualTo(25.5);
         assertThat(response.getStatus()).isEqualTo(BudgetStatus.APPROVED);
+    }
+
+    @Test
+    void shouldPersistGrossedUpTotalAndFeeFromPayments() {
+        stubFound(budget);
+        when(paymentsClient.createPaymentLink(any()))
+                .thenReturn(new PaymentLinkResult(
+                        "internal-id", "plink_fee", "https://checkout.stripe.com/c/pay/plink_fee",
+                        2655L, 2550L, 105L, "ACTIVE"));
+        when(repository.save(any(Budget.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BudgetResponseDTO response = service.createPaymentLink(budgetId);
+
+        assertThat(budget.getPaymentAmountCents()).isEqualTo(2655L);
+        assertThat(budget.getPaymentBaseAmountCents()).isEqualTo(2550L);
+        assertThat(budget.getPaymentFeeAmountCents()).isEqualTo(105L);
+        assertThat(response.getPaymentAmountCents()).isEqualTo(2655L);
+        assertThat(response.getPaymentBaseAmountCents()).isEqualTo(2550L);
+        assertThat(response.getPaymentFeeAmountCents()).isEqualTo(105L);
+    }
+
+    @Test
+    void shouldRejectInconsistentSplitFromPayments() {
+        stubFound(budget);
+        when(paymentsClient.createPaymentLink(any()))
+                .thenReturn(new PaymentLinkResult(
+                        "internal-id", "plink_bad", "https://checkout.stripe.com/c/pay/plink_bad",
+                        2655L, 2550L, 100L, "ACTIVE"));
+
+        assertThatThrownBy(() -> service.createPaymentLink(budgetId))
+                .isInstanceOf(CustomExceptions.PaymentIntegrationException.class)
+                .extracting(ex -> ((CustomExceptions.PaymentIntegrationException) ex).getStatus())
+                .isEqualTo(502);
+        assertThat(budget.getPaymentStatus()).isEqualTo(PaymentStatus.NONE);
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -292,7 +331,7 @@ class BudgetServiceImplPaymentTest {
     @Test
     void shouldGenerateApprovalTokenWhenMissingAndNormalizeReturnUrl() {
         BudgetServiceImpl customService = new BudgetServiceImpl(
-                repository, clientRepository, tenantFilter, paymentsClient,
+                repository, clientRepository, tenantFilter, paymentsClient, financeSyncService,
                 "https://app.example.com///", "custom/approval/", 30);
         budget.setApprovalToken(null);
         stubFound(budget);
@@ -377,6 +416,7 @@ class BudgetServiceImplPaymentTest {
         assertThat(budget.getPaymentLinkId()).isEqualTo("plink_1");
         assertThat(budget.getPaymentAmountCents()).isEqualTo(2550L);
         verify(repository).save(budget);
+        verify(financeSyncService).syncIfEligible(budget);
     }
 
     @Test
@@ -408,6 +448,7 @@ class BudgetServiceImplPaymentTest {
                 budgetId, "plink_1", "EXPIRED", null));
         assertThat(budget.getPaymentStatus()).isEqualTo(PaymentStatus.EXPIRED);
         verify(repository, org.mockito.Mockito.times(2)).save(budget);
+        verify(financeSyncService, never()).syncIfEligible(any());
     }
 
     @Test
@@ -459,6 +500,7 @@ class BudgetServiceImplPaymentTest {
         assertThat(budget.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
         assertThat(budget.getPaidAt()).isEqualTo(originalPaidAt);
         verify(repository, never()).save(any());
+        verify(financeSyncService).syncIfEligible(budget);
     }
 
     @Test
@@ -474,6 +516,7 @@ class BudgetServiceImplPaymentTest {
 
         assertThat(budget.getPaidAt()).isEqualTo(paidAt);
         verify(repository).save(budget);
+        verify(financeSyncService).syncIfEligible(budget);
     }
 
     @Test

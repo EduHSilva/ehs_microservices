@@ -107,8 +107,7 @@ class EntitlementServiceTest {
         assertThat(budgets.plan()).isEqualTo("FREE");
         assertThat(budgets.features())
                 .containsEntry("financesIntegration", false)
-                .containsEntry("customPdf", false)
-                .hasSize(2);
+                .hasSize(1);
         assertThat(budgets.limits()).isEmpty();
 
         AppEntitlement fitness = apps.get("FITNESS");

@@ -4,6 +4,7 @@ import com.edu.silva.budgets.domain.dtos.ItemDTO;
 import com.edu.silva.budgets.domain.entities.Budget;
 import com.edu.silva.budgets.domain.entities.Item;
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
+import com.edu.silva.budgets.domain.enums.FinanceSyncStatus;
 import com.edu.silva.budgets.domain.enums.PaymentStatus;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -38,7 +39,14 @@ public class BudgetResponseDTO {
     private String paymentUrl;
     private PaymentStatus paymentStatus = PaymentStatus.NONE;
     private String paymentLinkId;
+    private Long paymentAmountCents;
+    private Long paymentBaseAmountCents;
+    private Long paymentFeeAmountCents;
     private Instant paidAt;
+    private FinanceSyncStatus financeSyncStatus = FinanceSyncStatus.NONE;
+    private UUID financeTransactionId;
+    private Instant financeSyncedAt;
+    private String financeSyncError;
 
     public BudgetResponseDTO(Budget budget) {
         this.id = budget.getId();
@@ -55,7 +63,16 @@ public class BudgetResponseDTO {
         this.paymentStatus = budget.getPaymentStatus() == null
                 ? PaymentStatus.NONE : budget.getPaymentStatus();
         this.paymentLinkId = budget.getPaymentLinkId();
+        this.paymentAmountCents = budget.getPaymentAmountCents();
+        this.paymentBaseAmountCents = budget.getPaymentBaseAmountCents();
+        this.paymentFeeAmountCents = budget.getPaymentFeeAmountCents() == null
+                ? 0L : budget.getPaymentFeeAmountCents();
         this.paidAt = budget.getPaidAt();
+        this.financeSyncStatus = budget.getFinanceSyncStatus() == null
+                ? FinanceSyncStatus.NONE : budget.getFinanceSyncStatus();
+        this.financeTransactionId = budget.getFinanceTransactionId();
+        this.financeSyncedAt = budget.getFinanceSyncedAt();
+        this.financeSyncError = budget.getFinanceSyncError();
 
         if (budget.getClient() != null) {
             this.clientName = budget.getClient().getName();

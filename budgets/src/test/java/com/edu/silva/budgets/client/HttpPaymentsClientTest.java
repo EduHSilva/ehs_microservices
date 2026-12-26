@@ -40,7 +40,9 @@ class HttpPaymentsClientTest {
                   "budgetId": "22222222-2222-2222-2222-222222222222",
                   "stripePaymentLinkId": "plink_123",
                   "url": "https://checkout.stripe.com/c/pay/plink_123",
-                  "amountCents": 2550,
+                  "amountCents": 2655,
+                  "baseAmountCents": 2550,
+                  "feeAmountCents": 105,
                   "currency": "BRL",
                   "status": "ACTIVE",
                   "createdAt": "2026-01-10T12:00:00Z"
@@ -114,7 +116,9 @@ class HttpPaymentsClientTest {
         assertThat(result.id()).isEqualTo("11111111-1111-1111-1111-111111111111");
         assertThat(result.stripePaymentLinkId()).isEqualTo("plink_123");
         assertThat(result.url()).isEqualTo("https://checkout.stripe.com/c/pay/plink_123");
-        assertThat(result.amountCents()).isEqualTo(2550L);
+        assertThat(result.amountCents()).isEqualTo(2655L);
+        assertThat(result.baseAmountCents()).isEqualTo(2550L);
+        assertThat(result.feeAmountCents()).isEqualTo(105L);
         assertThat(result.status()).isEqualTo("ACTIVE");
     }
 
@@ -185,4 +189,42 @@ class HttpPaymentsClientTest {
                 .isEqualTo(503);
         assertThat(calls.get()).isZero();
     }
+
+    @Test
+    void shouldFallbackBaseAndFeeWhenUpstreamOmitsNewFields() {
+        responseBody.set("""
+                {
+                  "id": "11111111-1111-1111-1111-111111111111",
+                  "stripePaymentLinkId": "plink_123",
+                  "url": "https://checkout.stripe.com/c/pay/plink_123",
+                  "amountCents": 2600,
+                  "status": "ACTIVE"
+                }
+                """);
+        HttpPaymentsClient client = new HttpPaymentsClient(objectMapper, baseUrl(), "internal-token");
+
+        PaymentLinkResult result = client.createPaymentLink(command());
+
+        assertThat(result.amountCents()).isEqualTo(2600L);
+        assertThat(result.baseAmountCents()).isEqualTo(2550L);
+        assertThat(result.feeAmountCents()).isEqualTo(50L);
+    }
+
+    @Test
+    void shouldPropagateConnectConflictMessage() {
+        status.set(409);
+        responseBody.set("{\"message\":\"Conclua o cadastro da conta de recebimento no Stripe\"}");
+        HttpPaymentsClient client = new HttpPaymentsClient(objectMapper, baseUrl(), "internal-token");
+
+        assertThatThrownBy(() -> client.createPaymentLink(command()))
+                .isInstanceOf(CustomExceptions.PaymentIntegrationException.class)
+                .satisfies(ex -> {
+                    CustomExceptions.PaymentIntegrationException integration =
+                            (CustomExceptions.PaymentIntegrationException) ex;
+                    assertThat(integration.getStatus()).isEqualTo(409);
+                    assertThat(integration.getMessage())
+                            .isEqualTo("Conclua o cadastro da conta de recebimento no Stripe");
+                });
+    }
+
 }

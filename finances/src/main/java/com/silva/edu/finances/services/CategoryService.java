@@ -9,6 +9,7 @@ import lombok.NonNull;
 import org.springframework.data.domain.Page;
 
 import java.util.UUID;
+import java.util.List;
 
 public interface CategoryService {
     CategoryResponseDTO save(AddCategoryRequestDTO request);
@@ -16,6 +17,8 @@ public interface CategoryService {
     void delete(UUID id);
 
     Page<@NonNull CategoryResponseDTO> findAll(int page, int size);
+
+    List<CategoryResponseDTO> listIncomeCategories();
 
     CategoryResponseDTO findById(UUID id);
 

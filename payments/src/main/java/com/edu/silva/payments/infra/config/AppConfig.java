@@ -2,10 +2,12 @@ package com.edu.silva.payments.infra.config;
 
 import com.edu.silva.payments.domain.enums.PlanCode;
 import com.edu.silva.payments.domain.enums.SubscriptionCycle;
+import com.edu.silva.payments.infra.connect.ConnectSettings;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.EnumMap;
 import java.util.Map;
@@ -53,6 +55,18 @@ public class AppConfig {
                 portalReturnUrl,
                 prices
         );
+    }
+
+    @Bean
+    public ConnectSettings connectSettings(
+            @Value("${payments.connect.country:BR}") String country,
+            @Value("${payments.site-base-url:http://localhost}") String siteBaseUrl,
+            @Value("${payments.connect.refresh-url:}") String refreshUrl,
+            @Value("${payments.connect.return-url:}") String returnUrl,
+            @Value("${payments.connect.fee-percent:3.99}") BigDecimal feePercent,
+            @Value("${payments.connect.fee-fixed-cents:39}") long feeFixedCents
+    ) {
+        return new ConnectSettings(country, siteBaseUrl, refreshUrl, returnUrl, feePercent, feeFixedCents);
     }
 
     private Map<SubscriptionCycle, String> cycles(String monthly, String quarterly, String yearly) {

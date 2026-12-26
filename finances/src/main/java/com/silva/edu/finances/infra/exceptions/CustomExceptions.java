@@ -19,6 +19,12 @@ public class CustomExceptions {
         }
     }
 
+    public static class BadRequestException extends RuntimeException {
+        public BadRequestException(String message) {
+            super(message);
+        }
+    }
+
     public static class ConflictException extends RuntimeException {
         public ConflictException(String message) {
             super(message);

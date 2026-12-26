@@ -7,7 +7,7 @@ DECLARE
     v_count bigint;
     v_missing text;
     v_children text;
-    v_covered text[] := ARRAY['budgets', 'clients', 'item'];
+    v_covered text[] := ARRAY['budgets', 'clients', 'item', 'finance_settings'];
 BEGIN
     IF p_user_id IS NULL THEN
         RAISE EXCEPTION 'lgpd_purge_user: p_user_id é obrigatório';
@@ -71,6 +71,10 @@ BEGIN
     DELETE FROM clients WHERE user_id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES ('clients', v_count);
+
+    DELETE FROM finance_settings WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('finance_settings', v_count);
 
     RETURN QUERY SELECT c.tabela, c.excluidos FROM _lgpd_purge_counts c ORDER BY c.tabela;
 END;

@@ -39,6 +39,8 @@ class BudgetServiceImplTest {
     private TenantFilter tenantFilter;
     @Mock
     private PaymentsClient paymentsClient;
+    @Mock
+    private BudgetFinanceSyncService financeSyncService;
 
     private BudgetServiceImpl service;
     private UUID userId;
@@ -49,7 +51,7 @@ class BudgetServiceImplTest {
     void setUp() {
         MockitoAnnotations.openMocks(this);
         service = new BudgetServiceImpl(
-                repository, clientRepository, tenantFilter, paymentsClient,
+                repository, clientRepository, tenantFilter, paymentsClient, financeSyncService,
                 "https://app.example.com", "/app/budgets/approval/", 30);
 
         userId = UUID.randomUUID();

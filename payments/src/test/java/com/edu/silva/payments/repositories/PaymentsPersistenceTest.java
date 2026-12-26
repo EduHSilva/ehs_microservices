@@ -1,5 +1,6 @@
 package com.edu.silva.payments.repositories;
 
+import com.edu.silva.payments.domain.entities.ConnectedAccount;
 import com.edu.silva.payments.domain.entities.PaymentLink;
 import com.edu.silva.payments.domain.entities.PaymentWebhookEvent;
 import com.edu.silva.payments.domain.enums.PaymentLinkStatus;
@@ -25,10 +26,14 @@ class PaymentsPersistenceTest {
     @Autowired
     private PaymentWebhookEventRepository webhookEventRepository;
 
+    @Autowired
+    private ConnectedAccountRepository connectedAccountRepository;
+
     @BeforeEach
     void cleanUp() {
         paymentLinkRepository.deleteAll();
         webhookEventRepository.deleteAll();
+        connectedAccountRepository.deleteAll();
     }
 
     private PaymentLink link(UUID budgetId, UUID userId, String stripeId, PaymentLinkStatus status) {
@@ -41,6 +46,8 @@ class PaymentsPersistenceTest {
         link.setStripePaymentLinkId(stripeId);
         link.setUrl("https://checkout.stripe.com/c/pay/" + stripeId);
         link.setAmountCents(12345L);
+        link.setBaseAmountCents(12345L);
+        link.setFeeAmountCents(0L);
         link.setCurrency("BRL");
         link.setStatus(status);
         return link;
@@ -113,5 +120,38 @@ class PaymentsPersistenceTest {
 
         assertThat(paymentLinkRepository.findByStatusAndCreatedDateBefore(
                 PaymentLinkStatus.ACTIVE, Instant.now().minusSeconds(3600))).isEmpty();
+    }
+
+    @Test
+    void shouldPersistConnectedAccountAndFindByUserAndStripeId() {
+        UUID userId = UUID.randomUUID();
+        ConnectedAccount account = new ConnectedAccount();
+        account.setUserId(userId);
+        account.setStripeAccountId("acct_persist");
+        account.setChargesEnabled(true);
+        account.setPayoutsEnabled(false);
+        account.setDetailsSubmitted(true);
+        account.setRequirements(List.of("external_account", "business_profile.url"));
+        account.setDisabledReason("requirements.past_due");
+        account.setCountry("BR");
+        account.setEmail("owner@example.com");
+
+        ConnectedAccount saved = connectedAccountRepository.saveAndFlush(account);
+
+        assertThat(saved.getId()).isNotNull();
+        assertThat(saved.getCreatedDate()).isNotNull();
+        assertThat(connectedAccountRepository.findByUserId(userId))
+                .isPresent()
+                .get()
+                .satisfies(found -> {
+                    assertThat(found.getStripeAccountId()).isEqualTo("acct_persist");
+                    assertThat(found.ready()).isFalse();
+                    assertThat(found.requirements())
+                            .containsExactly("external_account", "business_profile.url");
+                    assertThat(found.getDisabledReason()).isEqualTo("requirements.past_due");
+                });
+        assertThat(connectedAccountRepository.findByStripeAccountId("acct_persist"))
+                .isPresent();
+        assertThat(connectedAccountRepository.findByStripeAccountId("acct_missing")).isEmpty();
     }
 }

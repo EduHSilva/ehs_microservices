@@ -91,4 +91,43 @@ class StripeWebhookControllerTest {
                         .content(PAYLOAD))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void shouldPassConnectWebhookRawBodyAndSignatureToService() throws Exception {
+        mockMvc.perform(post("/webhooks/stripe/connect")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", "t=123,v1=connect")
+                        .content(PAYLOAD))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.received").value(true));
+
+        verify(paymentService).handleConnectWebhook(eq(PAYLOAD), eq("t=123,v1=connect"));
+    }
+
+    @Test
+    void shouldMapConnectWebhookErrors() throws Exception {
+        doThrow(new PaymentExceptions.InvalidWebhookSignatureException("Assinatura inválida"))
+                .when(paymentService).handleConnectWebhook(eq(PAYLOAD), eq("bad"));
+        doThrow(new PaymentExceptions.PaymentGatewayNotConfiguredException("Webhook não configurado"))
+                .when(paymentService).handleConnectWebhook(eq(PAYLOAD), eq("sig"));
+        doThrow(new PaymentExceptions.BudgetCallbackException("HTTP 500"))
+                .when(paymentService).handleConnectWebhook(eq(PAYLOAD), eq("fail"));
+
+        mockMvc.perform(post("/webhooks/stripe/connect")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", "bad")
+                        .content(PAYLOAD))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/webhooks/stripe/connect")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", "sig")
+                        .content(PAYLOAD))
+                .andExpect(status().isServiceUnavailable());
+        mockMvc.perform(post("/webhooks/stripe/connect")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", "fail")
+                        .content(PAYLOAD))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("Falha ao notificar atualização de pagamento"));
+    }
 }

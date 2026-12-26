@@ -136,4 +136,35 @@ class GlobalExceptionsHandlerTest {
         assertThat(serviceUnavailable.getBody()).isNotNull();
         assertThat(serviceUnavailable.getBody().getMessage()).isEqualTo("indisponível");
     }
+
+    @Test
+    void shouldHandleFinanceIntegrationStatus() {
+        ResponseEntity<DefaultResponse<Void>> unavailable =
+                handler.handleFinanceIntegration(
+                        new CustomExceptions.FinanceIntegrationException(503, "indisponível"));
+        ResponseEntity<DefaultResponse<Void>> fallback =
+                handler.handleFinanceIntegration(
+                        new CustomExceptions.FinanceIntegrationException(200, "status inválido"));
+
+        assertThat(unavailable.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(fallback.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(unavailable.getBody()).isNotNull();
+        assertThat(unavailable.getBody().getMessage()).isEqualTo("indisponível");
+    }
+
+    @Test
+    void shouldHandlePlanLimitExceededAsPaymentRequired() {
+        ResponseEntity<com.edu.silva.budgets.domain.dtos.responses.PlanLimitExceededResponse> response =
+                handler.handlePlanLimitExceeded(
+                        new CustomExceptions.PlanLimitExceededException(
+                                "financesIntegration", 0, null, "plano pago"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYMENT_REQUIRED);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("PLAN_LIMIT_EXCEEDED");
+        assertThat(response.getBody().feature()).isEqualTo("financesIntegration");
+        assertThat(response.getBody().limit()).isZero();
+        assertThat(response.getBody().message()).isEqualTo("plano pago");
+    }
+
 }

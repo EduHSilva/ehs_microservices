@@ -233,6 +233,28 @@ class BudgetControllerTest {
     }
 
     @Test
+    void shouldRetryFinanceSync() {
+        UUID id = UUID.randomUUID();
+        BudgetResponseDTO dto = paymentDto(id, BudgetStatus.APPROVED);
+        dto.setPaymentStatus(com.edu.silva.budgets.domain.enums.PaymentStatus.PAID);
+        dto.setFinanceSyncStatus(com.edu.silva.budgets.domain.enums.FinanceSyncStatus.SYNCED);
+        dto.setFinanceTransactionId(UUID.randomUUID());
+        when(service.retryFinanceSync(id)).thenReturn(dto);
+
+        client.post()
+                .uri("/budgets/" + id + "/finance-sync/retry")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Finance sync retried")
+                .jsonPath("$.data.financeSyncStatus").isEqualTo("SYNCED")
+                .jsonPath("$.data.financeTransactionId")
+                .isEqualTo(dto.getFinanceTransactionId().toString());
+
+        verify(service).retryFinanceSync(id);
+    }
+
+    @Test
     void shouldRegenerateApprovalToken() {
         UUID id = UUID.randomUUID();
         BudgetResponseDTO dto = budgetDto(id, BudgetStatus.WAITING);

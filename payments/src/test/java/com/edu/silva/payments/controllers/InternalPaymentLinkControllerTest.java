@@ -61,7 +61,7 @@ class InternalPaymentLinkControllerTest {
     private PaymentLinkResponse response(UUID id) {
         return new PaymentLinkResponse(
                 UUID.randomUUID(), id, "plink_123", "https://checkout.stripe.com/c/pay/plink_123",
-                12345L, "BRL", "ACTIVE", null, Instant.now()
+                12345L, 12345L, 0L, "BRL", "ACTIVE", null, Instant.now()
         );
     }
 

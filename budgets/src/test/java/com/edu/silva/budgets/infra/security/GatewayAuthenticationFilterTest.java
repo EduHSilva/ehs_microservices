@@ -121,4 +121,21 @@ class GatewayAuthenticationFilterTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         assertThat(UserContext.getUser()).isNull();
     }
+
+    @Test
+    void shouldExposeRolesInUserContextDuringRequest() throws Exception {
+        UUID userId = UUID.randomUUID();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-User-ID", userId.toString());
+        request.addHeader("X-User-Roles", "budgets, admin");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean adminDuringChain = new AtomicBoolean(false);
+
+        filter.doFilter(request, response, (req, res) ->
+                adminDuringChain.set(UserContext.isAdmin()));
+
+        assertThat(adminDuringChain.get()).isTrue();
+        assertThat(UserContext.getRoles()).isEmpty();
+    }
+
 }

@@ -19,6 +19,7 @@ import com.edu.silva.budgets.infra.config.UserContext;
 import com.edu.silva.budgets.infra.exceptions.CustomExceptions;
 import com.edu.silva.budgets.repositories.BudgetRepository;
 import com.edu.silva.budgets.repositories.ClientRepository;
+import com.edu.silva.budgets.services.BudgetFinanceSyncService;
 import com.edu.silva.budgets.services.BudgetService;
 import jakarta.persistence.criteria.Predicate;
 import lombok.NonNull;
@@ -55,6 +56,7 @@ public class BudgetServiceImpl implements BudgetService {
     private final ClientRepository clientRepository;
     private final TenantFilter tenantFilter;
     private final PaymentsClient paymentsClient;
+    private final BudgetFinanceSyncService financeSyncService;
     private final String publicUrl;
     private final String approvalPath;
     private final long publicLinkTtlDays;
@@ -64,6 +66,7 @@ public class BudgetServiceImpl implements BudgetService {
             ClientRepository clientRepository,
             TenantFilter tenantFilter,
             PaymentsClient paymentsClient,
+            BudgetFinanceSyncService financeSyncService,
             @Value("${budgets.public-url:http://localhost}") String publicUrl,
             @Value("${budgets.approval-path:/app/budgets/approval/}") String approvalPath,
             @Value("${budgets.public-link-ttl-days:30}") long publicLinkTtlDays
@@ -72,6 +75,7 @@ public class BudgetServiceImpl implements BudgetService {
         this.clientRepository = clientRepository;
         this.tenantFilter = tenantFilter;
         this.paymentsClient = paymentsClient;
+        this.financeSyncService = financeSyncService;
         this.publicUrl = publicUrl;
         this.approvalPath = approvalPath;
         this.publicLinkTtlDays = publicLinkTtlDays > 0
@@ -299,10 +303,22 @@ public class BudgetServiceImpl implements BudgetService {
                     502, "Falha ao gerar link de pagamento");
         }
 
+        long totalCents = result.amountCents() != null ? result.amountCents() : amountCents;
+        long baseCents = result.baseAmountCents() != null ? result.baseAmountCents() : amountCents;
+        long feeCents = result.feeAmountCents() != null
+                ? result.feeAmountCents() : Math.max(0, totalCents - baseCents);
+        if (totalCents <= 0 || baseCents <= 0 || feeCents < 0
+                || totalCents != baseCents + feeCents) {
+            throw new CustomExceptions.PaymentIntegrationException(
+                    502, "Resposta inválida do serviço de pagamentos");
+        }
+
         budget.setPaymentUrl(result.url());
         budget.setPaymentStatus(PaymentStatus.PENDING);
         budget.setPaymentLinkId(result.stripePaymentLinkId());
-        budget.setPaymentAmountCents(amountCents);
+        budget.setPaymentAmountCents(totalCents);
+        budget.setPaymentBaseAmountCents(baseCents);
+        budget.setPaymentFeeAmountCents(feeCents);
         repository.save(budget);
 
         return new BudgetResponseDTO(budget);
@@ -326,9 +342,12 @@ public class BudgetServiceImpl implements BudgetService {
         }
 
         if (budget.getPaymentStatus() == PaymentStatus.PAID) {
-            if (newStatus == PaymentStatus.PAID && budget.getPaidAt() == null) {
-                budget.setPaidAt(request.paidAt() != null ? request.paidAt() : Instant.now());
-                repository.save(budget);
+            if (newStatus == PaymentStatus.PAID) {
+                if (budget.getPaidAt() == null) {
+                    budget.setPaidAt(request.paidAt() != null ? request.paidAt() : Instant.now());
+                    repository.save(budget);
+                }
+                financeSyncService.syncIfEligible(budget);
             }
             return;
         }
@@ -338,6 +357,15 @@ public class BudgetServiceImpl implements BudgetService {
             budget.setPaidAt(request.paidAt() != null ? request.paidAt() : Instant.now());
         }
         repository.save(budget);
+        if (newStatus == PaymentStatus.PAID) {
+            financeSyncService.syncIfEligible(budget);
+        }
+    }
+
+    @Override
+    @Transactional
+    public BudgetResponseDTO retryFinanceSync(UUID id) {
+        return financeSyncService.retrySync(id);
     }
 
     private void rotateApprovalToken(Budget budget) {

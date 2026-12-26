@@ -53,6 +53,8 @@ class PaymentsAuthFilterTest {
     void shouldAllowPublicWebhookAndInternalPaths() throws Exception {
         assertPasses("POST", "/webhooks/stripe", null, null);
         assertPasses("POST", "/payments/webhooks/stripe", null, null);
+        assertPasses("POST", "/webhooks/stripe/connect", null, null);
+        assertPasses("POST", "/payments/webhooks/stripe/connect", null, null);
         assertPasses("GET", "/internal/entitlements", null, null);
         assertPasses("GET", "/ping", null, null);
     }
@@ -65,11 +67,17 @@ class PaymentsAuthFilterTest {
         assertBlocked("GET", "/subscriptions/me", null, null, 401);
         assertBlocked("POST", "/subscriptions/checkout", null, null, 401);
         assertBlocked("POST", "/subscriptions/portal", "bad", null, 401);
+        assertBlocked("GET", "/connect/account", null, null, 401);
+        assertBlocked("POST", "/connect/onboarding", "invalid", null, 401);
+        assertBlocked("POST", "/payments/connect/dashboard", null, null, 401);
 
         assertPasses("GET", "/plans", userId.toString(), null);
         assertPasses("GET", "/subscriptions/me", userId.toString(), "USER");
         assertPasses("POST", "/subscriptions/checkout", userId.toString(), null);
         assertPasses("POST", "/subscriptions/portal", userId.toString(), null);
+        assertPasses("GET", "/connect/account", userId.toString(), null);
+        assertPasses("POST", "/connect/onboarding", userId.toString(), "USER");
+        assertPasses("POST", "/payments/connect/dashboard", userId.toString(), null);
     }
 
     @Test
