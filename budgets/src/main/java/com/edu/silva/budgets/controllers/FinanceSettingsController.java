@@ -5,9 +5,13 @@ import com.edu.silva.budgets.domain.dtos.requests.UpdateFinanceSettingsRequestDT
 import com.edu.silva.budgets.domain.dtos.responses.FinanceAccountOptionDTO;
 import com.edu.silva.budgets.domain.dtos.responses.FinanceSettingsResponseDTO;
 import com.edu.silva.budgets.domain.dtos.responses.IncomeCategoryOptionDTO;
+import com.edu.silva.budgets.domain.dtos.responses.PlanLimitExceededResponse;
 import com.edu.silva.budgets.services.FinanceSettingsService;
 import com.edu.silva.common.DefaultResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.NonNull;
@@ -33,14 +37,27 @@ public class FinanceSettingsController {
         this.service = service;
     }
 
-    @Operation(summary = "Get finance integration settings")
+    @Operation(
+            summary = "Get finance integration settings",
+            description = "Retorna a configuração de integração do usuário. planActive indica se o plano pago "
+                    + "de Orçamentos está ativo; no free a leitura funciona, mas a ativação não."
+    )
     @GetMapping
     public ResponseEntity<@NonNull DefaultResponse<FinanceSettingsResponseDTO>> get() {
         return ResponseEntity.ok(new DefaultResponse<>(
                 "Finance settings successfully retrieved", service.getSettings()));
     }
 
-    @Operation(summary = "Update finance integration settings")
+    @Operation(
+            summary = "Update finance integration settings",
+            description = "Ativa ou desativa a sincronização de pagamentos recebidos com o Finanças. "
+                    + "Ativar exige plano pago, conta PJ própria e categoria de entrada do Finanças."
+    )
+    @ApiResponse(
+            responseCode = "402",
+            description = "Integração disponível apenas no plano pago de Orçamentos",
+            content = @Content(schema = @Schema(implementation = PlanLimitExceededResponse.class))
+    )
     @PutMapping
     public ResponseEntity<@NonNull DefaultResponse<FinanceSettingsResponseDTO>> update(
             @RequestBody @Valid UpdateFinanceSettingsRequestDTO request
@@ -49,14 +66,30 @@ public class FinanceSettingsController {
                 "Finance settings successfully saved", service.updateSettings(request)));
     }
 
-    @Operation(summary = "List owned PJ accounts in Finanças")
+    @Operation(
+            summary = "List owned PJ accounts in Finanças",
+            description = "Lista as contas PJ próprias do usuário no Finanças. Requer plano pago de Orçamentos."
+    )
+    @ApiResponse(
+            responseCode = "402",
+            description = "Integração disponível apenas no plano pago de Orçamentos",
+            content = @Content(schema = @Schema(implementation = PlanLimitExceededResponse.class))
+    )
     @GetMapping("/accounts")
     public ResponseEntity<@NonNull DefaultResponse<List<FinanceAccountOptionDTO>>> listAccounts() {
         return ResponseEntity.ok(new DefaultResponse<>(
                 "Finance accounts successfully retrieved", service.listPjAccounts()));
     }
 
-    @Operation(summary = "Create a PJ account in Finanças")
+    @Operation(
+            summary = "Create a PJ account in Finanças",
+            description = "Cria uma conta PJ no Finanças e devolve a opção para seleção. Requer plano pago de Orçamentos."
+    )
+    @ApiResponse(
+            responseCode = "402",
+            description = "Integração disponível apenas no plano pago de Orçamentos",
+            content = @Content(schema = @Schema(implementation = PlanLimitExceededResponse.class))
+    )
     @PostMapping("/accounts")
     public ResponseEntity<@NonNull DefaultResponse<FinanceAccountOptionDTO>> createAccount(
             @RequestBody @Valid CreatePjAccountRequestDTO request
@@ -66,7 +99,15 @@ public class FinanceSettingsController {
                 "Finance account successfully created", account));
     }
 
-    @Operation(summary = "List income categories in Finanças")
+    @Operation(
+            summary = "List income categories in Finanças",
+            description = "Lista categorias de entrada do Finanças para uso na sincronização. Requer plano pago de Orçamentos."
+    )
+    @ApiResponse(
+            responseCode = "402",
+            description = "Integração disponível apenas no plano pago de Orçamentos",
+            content = @Content(schema = @Schema(implementation = PlanLimitExceededResponse.class))
+    )
     @GetMapping("/categories")
     public ResponseEntity<@NonNull DefaultResponse<List<IncomeCategoryOptionDTO>>> listCategories() {
         return ResponseEntity.ok(new DefaultResponse<>(

@@ -14,7 +14,10 @@ class OpenApiConfigTest {
         assertThat(openApi!!.info.title).isEqualTo("Study API")
         assertThat(openApi.info.version).isEqualTo("1.0.0")
         assertThat(openApi.info.description)
-            .isEqualTo("API responsible for notes, projects, focus sessions, SRS flashcards, ABNT review and exam simulations")
+            .isEqualTo(
+                "API responsible for notes, projects, focus sessions, SRS flashcards, " +
+                    "ABNT review, exam simulations, monthly free quotas and prepaid study credits"
+            )
 
         assertThat(openApi.servers).hasSize(1)
         assertThat(openApi.servers[0].url).isEqualTo("/study")

@@ -119,6 +119,16 @@ type MealTemplateFoodResponse struct {
 	Position     int     `json:"position"`
 }
 
+type WorkoutTemplateListResponse struct {
+	Message string                    `json:"message"`
+	Data    []WorkoutTemplateResponse `json:"data"`
+}
+
+type WorkoutTemplateEnvelope struct {
+	Message string                  `json:"message"`
+	Data    WorkoutTemplateResponse `json:"data"`
+}
+
 type MealTemplateResponse struct {
 	ID       uint                       `json:"id"`
 	CreateAt time.Time                  `json:"createAt"`
@@ -158,4 +168,14 @@ func ConvertMealTemplate(template *librarySchema.MealTemplate) MealTemplateRespo
 		AuthorID: template.AuthorID,
 		Foods:    foods,
 	}
+}
+
+type MealTemplateListResponse struct {
+	Message string                 `json:"message"`
+	Data    []MealTemplateResponse `json:"data"`
+}
+
+type MealTemplateEnvelope struct {
+	Message string               `json:"message"`
+	Data    MealTemplateResponse `json:"data"`
 }

@@ -9,6 +9,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 
+@Schema(description = "Resposta de autenticação com dados do usuário e token JWT.")
 public record LoginResponseDTO(
         UUID id,
         String username,
@@ -18,8 +19,11 @@ public record LoginResponseDTO(
         String token,
         List<String> roles,
         List<String> apps,
+        @Schema(description = "CPF do usuário (11 dígitos)", example = "52998224725")
         String cpf,
+        @Schema(description = "Indica se existe uma conta Google vinculada a este usuário")
         boolean googleLinked,
+        @Schema(description = "E-mail da conta Google vinculada, quando houver; não é usado para login por e-mail")
         String googleEmail) {
 
     /** Compatibilidade para chamadas existentes que não precisam dos campos de perfil. */

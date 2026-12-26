@@ -44,6 +44,29 @@ definitions:
       quantity:
         type: integer
     type: object
+  diet.FoodResponse:
+    properties:
+      calories:
+        type: number
+      carbs:
+        type: number
+      custom:
+        type: boolean
+      fat:
+        type: number
+      fiber:
+        type: number
+      id:
+        type: integer
+      name:
+        type: string
+      portion_grams:
+        type: number
+      portion_label:
+        type: string
+      protein:
+        type: number
+    type: object
   diet.PhotoField:
     properties:
       thumb:
@@ -110,6 +133,21 @@ definitions:
       message:
         type: string
     type: object
+  diet.SaveFoodRequest:
+    properties:
+      calories:
+        type: number
+      carbs:
+        type: number
+      fat:
+        type: number
+      fiber:
+        type: number
+      name:
+        type: string
+      protein:
+        type: number
+    type: object
   diet.UpdateMealRequest:
     properties:
       foods:
@@ -128,6 +166,213 @@ definitions:
       code:
         type: string
       message:
+        type: string
+    type: object
+  helper.PlanLimitExceededResponse:
+    properties:
+      code:
+        type: string
+      current:
+        type: integer
+      feature:
+        type: string
+      limit:
+        type: integer
+      message:
+        type: string
+    type: object
+  library.ApplyMealTemplateRequest:
+    properties:
+      student_id:
+        type: string
+    type: object
+  library.ApplyWorkoutTemplateRequest:
+    properties:
+      day_of_week:
+        type: integer
+      dayOfWeek:
+        type: integer
+      name:
+        type: string
+      student_id:
+        type: string
+    type: object
+  library.MealTemplateEnvelope:
+    properties:
+      data:
+        $ref: '#/definitions/library.MealTemplateResponse'
+      message:
+        type: string
+    type: object
+  library.MealTemplateFoodResponse:
+    properties:
+      calories:
+        type: number
+      carbs:
+        type: number
+      fat:
+        type: number
+      fiber:
+        type: number
+      food_id:
+        type: integer
+      food_name:
+        type: string
+      observation:
+        type: string
+      portion_grams:
+        type: number
+      portion_label:
+        type: string
+      position:
+        type: integer
+      protein:
+        type: number
+      quantity:
+        type: integer
+      tag_id:
+        type: integer
+    type: object
+  library.MealTemplateListResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/library.MealTemplateResponse'
+        type: array
+      message:
+        type: string
+    type: object
+  library.MealTemplateResponse:
+    properties:
+      author_id:
+        type: string
+      createAt:
+        type: string
+      foods:
+        items:
+          $ref: '#/definitions/library.MealTemplateFoodResponse'
+        type: array
+      hour:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      updateAt:
+        type: string
+    type: object
+  library.SaveMealTemplateRequest:
+    properties:
+      foods:
+        items:
+          $ref: '#/definitions/diet.FoodRequest'
+        type: array
+      hour:
+        type: string
+      name:
+        type: string
+    type: object
+  library.SaveWorkoutFromWorkoutRequest:
+    properties:
+      name:
+        type: string
+      student_id:
+        type: string
+      workout_id:
+        type: integer
+    type: object
+  library.SaveWorkoutTemplateRequest:
+    properties:
+      day_of_week:
+        type: integer
+      dayOfWeek:
+        description: DayOfWeekCamel is accepted as an alias for day_of_week.
+        type: integer
+      exercises:
+        items:
+          $ref: '#/definitions/workout.ExerciseWorkoutRequest'
+        type: array
+      name:
+        type: string
+    type: object
+  library.WorkoutTemplateEnvelope:
+    properties:
+      data:
+        $ref: '#/definitions/library.WorkoutTemplateResponse'
+      message:
+        type: string
+    type: object
+  library.WorkoutTemplateExerciseResponse:
+    properties:
+      body_part:
+        type: string
+      custom:
+        type: boolean
+      drop_percent:
+        type: integer
+      duration_seconds:
+        type: integer
+      exercise_id:
+        type: integer
+      id:
+        type: integer
+      image_url:
+        type: string
+      instructions:
+        type: string
+      load:
+        type: number
+      name:
+        type: string
+      notes:
+        type: string
+      position:
+        type: integer
+      repetitions:
+        type: integer
+      rest_pause_reps:
+        type: integer
+      rest_pause_seconds:
+        type: integer
+      rest_seconds:
+        type: integer
+      series:
+        type: integer
+      target:
+        type: string
+      technique:
+        type: string
+      technique_group:
+        type: integer
+      technique_sets:
+        type: integer
+    type: object
+  library.WorkoutTemplateListResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/library.WorkoutTemplateResponse'
+        type: array
+      message:
+        type: string
+    type: object
+  library.WorkoutTemplateResponse:
+    properties:
+      author_id:
+        type: string
+      createAt:
+        type: string
+      day_of_week:
+        type: integer
+      exercises:
+        items:
+          $ref: '#/definitions/library.WorkoutTemplateExerciseResponse'
+        type: array
+      id:
+        type: integer
+      name:
+        type: string
+      updateAt:
         type: string
     type: object
   plan.PhaseRequest:
@@ -386,6 +631,8 @@ definitions:
     type: object
   workout.ExerciseWorkoutRequest:
     properties:
+      drop_percent:
+        type: integer
       duration_seconds:
         description: DurationSeconds is used by time-based (cardio) exercises instead
           of sets/reps.
@@ -398,9 +645,22 @@ definitions:
         type: string
       repetitions:
         type: integer
+      rest_pause_reps:
+        type: integer
+      rest_pause_seconds:
+        type: integer
       rest_seconds:
         type: integer
       series:
+        type: integer
+      technique:
+        description: Advanced technique prescribed for this exercise (empty = normal
+          sets).
+        type: string
+      technique_group:
+        description: TechniqueGroup pairs the two exercises of a bi-set.
+        type: integer
+      technique_sets:
         type: integer
       workout_id:
         type: integer
@@ -434,6 +694,8 @@ definitions:
         type: string
       custom:
         type: boolean
+      drop_percent:
+        type: integer
       duration_seconds:
         type: integer
       id:
@@ -450,12 +712,24 @@ definitions:
         type: string
       repetitions:
         type: integer
+      rest_pause_reps:
+        type: integer
+      rest_pause_seconds:
+        type: integer
       rest_seconds:
         type: integer
       series:
         type: integer
       target:
         type: string
+      technique:
+        description: Advanced technique of this exercise in the workout (empty = normal
+          sets).
+        type: string
+      technique_group:
+        type: integer
+      technique_sets:
+        type: integer
     type: object
   workout.ResponseExercises:
     properties:
@@ -542,6 +816,7 @@ info:
     e injeta X-User-ID e X-User-Roles; o serviço valida o vínculo e o domínio.
     O aluno autorizado ou o profissional do domínio lê/escreve o plano de um
     aluno passando student_id (ausente = o próprio usuário do token).
+    Inclui também a biblioteca de modelos de treino e refeição dos profissionais.
   title: Fitness API
   version: "1.0"
 paths:
@@ -828,6 +1103,32 @@ paths:
       tags:
       - Dieta
   /diet/meal/food:
+    delete:
+      description: Exclusão lógica; refeições antigas continuam exibindo o alimento.
+      parameters:
+      - description: ID do alimento
+        in: query
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/diet.FoodResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Exclui um alimento próprio
+      tags:
+      - Dieta
     get:
       description: Busca por palavras do nome, ignorando acentos e caixa.
       parameters:
@@ -835,6 +1136,10 @@ paths:
         in: query
         name: query
         type: string
+      - description: Somente alimentos do próprio usuário
+        in: query
+        name: mine
+        type: boolean
       produces:
       - application/json
       responses:
@@ -848,6 +1153,73 @@ paths:
           schema:
             $ref: '#/definitions/helper.ErrorResponse'
       summary: Busca alimentos
+      tags:
+      - Dieta
+    post:
+      consumes:
+      - application/json
+      description: O alimento fica visível apenas para o usuário que o criou.
+      parameters:
+      - description: Alimento (macros por 100 g)
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/diet.SaveFoodRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/diet.FoodResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Cria um alimento próprio
+      tags:
+      - Dieta
+    put:
+      consumes:
+      - application/json
+      description: Apenas o autor edita o alimento; ele continua visível só para ele.
+      parameters:
+      - description: ID do alimento
+        in: query
+        name: id
+        required: true
+        type: integer
+      - description: Alimento (macros por 100 g)
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/diet.SaveFoodRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/diet.FoodResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Edita um alimento próprio
       tags:
       - Dieta
   /diet/meals:
@@ -881,6 +1253,511 @@ paths:
       summary: Lista as refeições
       tags:
       - Dieta
+  /library/meals:
+    get:
+      description: Lista os modelos de refeição do profissional autenticado. Lista
+        vazia é devolvida como [].
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.MealTemplateListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Lista modelos de refeição
+      tags:
+      - Biblioteca
+    post:
+      consumes:
+      - application/json
+      description: Cria um modelo de refeição no acervo do profissional. No plano
+        free, a criação está sujeita ao limite de modelos de refeição e pode retornar
+        HTTP 402 PLAN_LIMIT_EXCEEDED.
+      parameters:
+      - description: Modelo de refeição
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/library.SaveMealTemplateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.MealTemplateEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "402":
+          description: Payment Required
+          schema:
+            $ref: '#/definitions/helper.PlanLimitExceededResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cria modelo de refeição
+      tags:
+      - Biblioteca
+  /library/meals/{id}:
+    delete:
+      description: Exclusão lógica (soft delete) de um modelo do próprio profissional.
+      parameters:
+      - description: ID do modelo de refeição
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.MealTemplateEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Exclui modelo de refeição
+      tags:
+      - Biblioteca
+    get:
+      parameters:
+      - description: ID do modelo de refeição
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.MealTemplateEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Detalha modelo de refeição
+      tags:
+      - Biblioteca
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID do modelo de refeição
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Modelo de refeição
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/library.SaveMealTemplateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.MealTemplateEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Atualiza modelo de refeição
+      tags:
+      - Biblioteca
+  /library/meals/{id}/apply:
+    post:
+      consumes:
+      - application/json
+      description: Copia o modelo para criar uma nova refeição do aluno vinculado.
+        O student_id pode vir na query ou no corpo; a query tem precedência.
+      parameters:
+      - description: ID do modelo de refeição
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Aluno vinculado (ausente = student_id do corpo)
+        in: query
+        name: student_id
+        type: string
+      - description: Destino
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/library.ApplyMealTemplateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/diet.ResponseDiet'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Aplica modelo de refeição ao aluno
+      tags:
+      - Biblioteca
+  /library/workouts:
+    get:
+      description: Lista os modelos de treino do profissional autenticado. Lista vazia
+        é devolvida como [].
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.WorkoutTemplateListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Lista modelos de treino
+      tags:
+      - Biblioteca
+    post:
+      consumes:
+      - application/json
+      description: Cria um modelo no acervo do profissional. No plano free, a criação
+        está sujeita ao limite de modelos de treino e pode retornar HTTP 402 PLAN_LIMIT_EXCEEDED.
+      parameters:
+      - description: Modelo de treino
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/library.SaveWorkoutTemplateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.WorkoutTemplateEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "402":
+          description: Payment Required
+          schema:
+            $ref: '#/definitions/helper.PlanLimitExceededResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cria modelo de treino
+      tags:
+      - Biblioteca
+  /library/workouts/{id}:
+    delete:
+      description: Exclusão lógica (soft delete) de um modelo do próprio profissional.
+      parameters:
+      - description: ID do modelo de treino
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.WorkoutTemplateEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Exclui modelo de treino
+      tags:
+      - Biblioteca
+    get:
+      parameters:
+      - description: ID do modelo de treino
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.WorkoutTemplateEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Detalha modelo de treino
+      tags:
+      - Biblioteca
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID do modelo de treino
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Modelo de treino
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/library.SaveWorkoutTemplateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.WorkoutTemplateEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Atualiza modelo de treino
+      tags:
+      - Biblioteca
+  /library/workouts/{id}/apply:
+    post:
+      consumes:
+      - application/json
+      description: Copia o modelo para criar um novo treino do aluno vinculado. O
+        student_id pode vir na query ou no corpo; a query tem precedência.
+      parameters:
+      - description: ID do modelo de treino
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Aluno vinculado (ausente = student_id do corpo)
+        in: query
+        name: student_id
+        type: string
+      - description: Destino e sobrescritas opcionais
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/library.ApplyWorkoutTemplateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/workout.ResponseWorkout'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Aplica modelo de treino ao aluno
+      tags:
+      - Biblioteca
+  /library/workouts/from-workout:
+    post:
+      consumes:
+      - application/json
+      description: Salva um snapshot de um treino existente do aluno como modelo do
+        profissional. Usa o mesmo limite de modelos do plano free e pode retornar
+        HTTP 402 PLAN_LIMIT_EXCEEDED.
+      parameters:
+      - description: Treino de origem e nome do modelo
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/library.SaveWorkoutFromWorkoutRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/library.WorkoutTemplateEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "402":
+          description: Payment Required
+          schema:
+            $ref: '#/definitions/helper.PlanLimitExceededResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Salva treino como modelo
+      tags:
+      - Biblioteca
   /plans:
     get:
       description: Lista vazia é devolvida como []. O plano ativo vem primeiro.
@@ -1138,6 +2015,123 @@ paths:
       summary: Lista profissionais
       tags:
       - Profissionais
+  /strava/callback:
+    get:
+      parameters:
+      - description: Código de autorização
+        in: query
+        name: code
+        type: string
+      - description: State de uso único
+        in: query
+        name: state
+        type: string
+      - description: Escopos concedidos
+        in: query
+        name: scope
+        type: string
+      - description: Erro de autorização
+        in: query
+        name: error
+        type: string
+      responses:
+        "302":
+          description: Found
+      summary: Callback OAuth do Strava
+      tags:
+      - Strava
+  /strava/connect:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Inicia a conexão com o Strava
+      tags:
+      - Strava
+  /strava/disconnect:
+    delete:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Desconecta a conta do Strava
+      tags:
+      - Strava
+  /strava/status:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Status da integração Strava
+      tags:
+      - Strava
+  /strava/sync:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/helper.ErrorResponse'
+      summary: Sincroniza atividades do Strava
+      tags:
+      - Strava
   /students:
     get:
       parameters:

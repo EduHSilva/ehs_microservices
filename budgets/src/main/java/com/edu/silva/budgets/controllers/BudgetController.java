@@ -95,7 +95,9 @@ public class BudgetController {
 
     @Operation(
             summary = "Generate payment link",
-            description = "Creates or reuses a Stripe payment link for an APPROVED or WORKING budget owned by the user."
+            description = "Creates or reuses a Stripe payment link for an APPROVED or WORKING budget owned by the user. "
+                    + "Uses the provider's Stripe Connect account when available; card charges include the estimated "
+                    + "Stripe fee in the total."
     )
     @PostMapping("/budgets/{id}/payment-link")
     public ResponseEntity<@NonNull DefaultResponse<BudgetResponseDTO>> createPaymentLink(

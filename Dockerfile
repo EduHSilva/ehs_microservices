@@ -14,6 +14,13 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 FROM eclipse-temurin:25-jre
 
+ARG APP_VERSION=dev
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${GIT_COMMIT}"
+ENV APP_VERSION="${APP_VERSION}" \
+    GIT_COMMIT="${GIT_COMMIT}"
+
 WORKDIR /app
 
 RUN apt-get update \

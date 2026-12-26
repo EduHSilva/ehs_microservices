@@ -8,15 +8,41 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.UUID;
+
+@Schema(description = "Dados para autocadastro. CPF é obrigatório e único; a role ADMIN não é permitida no cadastro.")
 public record RegisterRequestDTO(
-        @NotBlank @Email String email,
-        @NotBlank String username,
-        @NotBlank @Schema(description = "User password (write-only)", accessMode = Schema.AccessMode.WRITE_ONLY)
+        @NotBlank
+        @Email
+        @Schema(description = "E-mail do usuário", example = "user@example.com")
+        String email,
+        @NotBlank
+        @Schema(description = "Nome de usuário", example = "user")
+        String username,
+        @NotBlank
+        @Schema(description = "Senha do usuário (write-only)", example = "SenhaSegura123", accessMode = Schema.AccessMode.WRITE_ONLY)
         String password,
-        @NotBlank String cpf,
-        @NotNull UserRole role,
+        @NotBlank
+        @Schema(
+                description = "CPF obrigatório com 11 dígitos válidos; aceita máscara 000.000.000-00 e é normalizado para apenas dígitos.",
+                example = "52998224725",
+                pattern = "^\\d{11}$|^\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}$"
+        )
+        String cpf,
+        @NotNull
+        @Schema(
+                description = "Role solicitada. ADMIN é proibido no autocadastro e retorna 400.",
+                example = "BUDGETS"
+        )
+        UserRole role,
+        @Schema(
+                description = "Empresa já existente (opcional). Omita ou envie null; string vazia é inválida. Se omitido, cria uma empresa padrão.",
+                example = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+        )
         UUID companyID,
-        @Schema(description = "Optional Google ID token to link the account on signup (write-only)", accessMode = Schema.AccessMode.WRITE_ONLY)
+        @Schema(
+                description = "Google ID token opcional para vincular a conta Google já no cadastro (write-only).",
+                accessMode = Schema.AccessMode.WRITE_ONLY
+        )
         String tokenGmail
 ) {
     public RegisterRequestDTO(String email, String username, String password, String cpf,
