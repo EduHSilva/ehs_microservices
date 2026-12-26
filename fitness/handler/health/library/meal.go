@@ -12,6 +12,15 @@ import (
 )
 
 // ListMealTemplatesHandler lista os modelos de refeição do profissional.
+// @Summary Lista modelos de refeição
+// @Description Lista os modelos de refeição do profissional autenticado. Lista vazia é devolvida como [].
+// @Tags Biblioteca
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} MealTemplateListResponse
+// @Failure 401 {object} helper.ErrorResponse
+// @Failure 403 {object} helper.ErrorResponse
+// @Router /library/meals [get]
 func ListMealTemplatesHandler(ctx *gin.Context) {
 	caller, ok := requireCaller(ctx, helper.RoleNutritionist)
 	if !ok {
@@ -31,6 +40,19 @@ func ListMealTemplatesHandler(ctx *gin.Context) {
 }
 
 // CreateMealTemplateHandler cria um modelo de refeição (gate de biblioteca no free).
+// @Summary Cria modelo de refeição
+// @Description Cria um modelo de refeição no acervo do profissional. No plano free, a criação está sujeita ao limite de modelos de refeição e pode retornar HTTP 402 PLAN_LIMIT_EXCEEDED.
+// @Tags Biblioteca
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body SaveMealTemplateRequest true "Modelo de refeição"
+// @Success 200 {object} MealTemplateEnvelope
+// @Failure 400 {object} helper.ErrorResponse
+// @Failure 401 {object} helper.ErrorResponse
+// @Failure 402 {object} helper.PlanLimitExceededResponse
+// @Failure 403 {object} helper.ErrorResponse
+// @Router /library/meals [post]
 func CreateMealTemplateHandler(ctx *gin.Context) {
 	caller, ok := requireCaller(ctx, helper.RoleNutritionist)
 	if !ok {
@@ -58,6 +80,17 @@ func CreateMealTemplateHandler(ctx *gin.Context) {
 }
 
 // GetMealTemplateHandler devolve um modelo de refeição do próprio profissional.
+// @Summary Detalha modelo de refeição
+// @Tags Biblioteca
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID do modelo de refeição"
+// @Success 200 {object} MealTemplateEnvelope
+// @Failure 400 {object} helper.ErrorResponse
+// @Failure 401 {object} helper.ErrorResponse
+// @Failure 403 {object} helper.ErrorResponse
+// @Failure 404 {object} helper.ErrorResponse
+// @Router /library/meals/{id} [get]
 func GetMealTemplateHandler(ctx *gin.Context) {
 	caller, ok := requireCaller(ctx, helper.RoleNutritionist)
 	if !ok {
@@ -77,6 +110,19 @@ func GetMealTemplateHandler(ctx *gin.Context) {
 }
 
 // UpdateMealTemplateHandler atualiza um modelo de refeição do profissional.
+// @Summary Atualiza modelo de refeição
+// @Tags Biblioteca
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID do modelo de refeição"
+// @Param request body SaveMealTemplateRequest true "Modelo de refeição"
+// @Success 200 {object} MealTemplateEnvelope
+// @Failure 400 {object} helper.ErrorResponse
+// @Failure 401 {object} helper.ErrorResponse
+// @Failure 403 {object} helper.ErrorResponse
+// @Failure 404 {object} helper.ErrorResponse
+// @Router /library/meals/{id} [put]
 func UpdateMealTemplateHandler(ctx *gin.Context) {
 	caller, ok := requireCaller(ctx, helper.RoleNutritionist)
 	if !ok {
@@ -108,6 +154,18 @@ func UpdateMealTemplateHandler(ctx *gin.Context) {
 }
 
 // DeleteMealTemplateHandler exclui (soft delete) um modelo de refeição.
+// @Summary Exclui modelo de refeição
+// @Description Exclusão lógica (soft delete) de um modelo do próprio profissional.
+// @Tags Biblioteca
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID do modelo de refeição"
+// @Success 200 {object} MealTemplateEnvelope
+// @Failure 400 {object} helper.ErrorResponse
+// @Failure 401 {object} helper.ErrorResponse
+// @Failure 403 {object} helper.ErrorResponse
+// @Failure 404 {object} helper.ErrorResponse
+// @Router /library/meals/{id} [delete]
 func DeleteMealTemplateHandler(ctx *gin.Context) {
 	caller, ok := requireCaller(ctx, helper.RoleNutritionist)
 	if !ok {
@@ -127,6 +185,21 @@ func DeleteMealTemplateHandler(ctx *gin.Context) {
 }
 
 // ApplyMealTemplateHandler copia o modelo para uma nova refeição do aluno.
+// @Summary Aplica modelo de refeição ao aluno
+// @Description Copia o modelo para criar uma nova refeição do aluno vinculado. O student_id pode vir na query ou no corpo; a query tem precedência.
+// @Tags Biblioteca
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID do modelo de refeição"
+// @Param student_id query string false "Aluno vinculado (ausente = student_id do corpo)"
+// @Param request body ApplyMealTemplateRequest true "Destino"
+// @Success 200 {object} diet.ResponseDiet
+// @Failure 400 {object} helper.ErrorResponse
+// @Failure 401 {object} helper.ErrorResponse
+// @Failure 403 {object} helper.ErrorResponse
+// @Failure 404 {object} helper.ErrorResponse
+// @Router /library/meals/{id}/apply [post]
 func ApplyMealTemplateHandler(ctx *gin.Context) {
 	caller, ok := requireCaller(ctx, helper.RoleNutritionist)
 	if !ok {

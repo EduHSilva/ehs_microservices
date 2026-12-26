@@ -77,8 +77,16 @@ public class AuthController {
         return ResponseEntity.ok(new DefaultResponse<>("Auth successfully verified", loginResponseDTO));
     }
 
-    @Operation(summary = "Register a new user")
-    @ApiResponse(responseCode = "202", description = "Request accepted")
+    @Operation(
+            summary = "Register a new user",
+            description = "Autocadastro público. Exige CPF válido e único (11 dígitos; máscara aceita e normalizada) "
+                    + "e não permite role ADMIN. E-mail já cadastrado retorna a mesma resposta genérica 202 sem "
+                    + "enviar novo e-mail; CPF ou conta Google já vinculada retorna 409. O usuário nasce como "
+                    + "WAITING_CONFIRMATION."
+    )
+    @ApiResponse(responseCode = "202", description = "Request accepted with a generic message (does not reveal whether the email exists)")
+    @ApiResponse(responseCode = "400", description = "Invalid payload, invalid CPF or forbidden ADMIN role")
+    @ApiResponse(responseCode = "409", description = "CPF already registered or Google account already linked")
     @PostMapping("register")
     ResponseEntity<@NonNull DefaultResponse<Void>> save(@RequestBody @Valid RegisterRequestDTO dto) {
         service.save(dto);

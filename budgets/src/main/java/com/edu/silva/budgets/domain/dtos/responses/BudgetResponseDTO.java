@@ -6,6 +6,7 @@ import com.edu.silva.budgets.domain.entities.Item;
 import com.edu.silva.budgets.domain.enums.BudgetStatus;
 import com.edu.silva.budgets.domain.enums.FinanceSyncStatus;
 import com.edu.silva.budgets.domain.enums.PaymentStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -36,16 +37,27 @@ public class BudgetResponseDTO {
     private Instant approvalTokenExpiresAt;
     private List<ItemDTO> items = new ArrayList<>();
     private double total;
+    @Schema(description = "URL do Stripe Checkout/Payment Link gerado para o orçamento.")
     private String paymentUrl;
+    @Schema(description = "Status do pagamento do orçamento.")
     private PaymentStatus paymentStatus = PaymentStatus.NONE;
+    @Schema(description = "ID do payment link no serviço de pagamentos/Stripe.")
     private String paymentLinkId;
+    @Schema(description = "Valor total cobrado em centavos, incluindo a taxa estimada de cartão quando aplicável.")
     private Long paymentAmountCents;
+    @Schema(description = "Valor base do orçamento em centavos, sem taxa.")
     private Long paymentBaseAmountCents;
+    @Schema(description = "Parcela da taxa Stripe estimada em centavos.")
     private Long paymentFeeAmountCents;
+    @Schema(description = "Instante do pagamento confirmado.")
     private Instant paidAt;
+    @Schema(description = "Status da sincronização da receita paga com o Finanças.")
     private FinanceSyncStatus financeSyncStatus = FinanceSyncStatus.NONE;
+    @Schema(description = "ID da transação de entrada criada no Finanças.")
     private UUID financeTransactionId;
+    @Schema(description = "Instante da sincronização com o Finanças.")
     private Instant financeSyncedAt;
+    @Schema(description = "Último erro de sincronização com o Finanças, quando houver.")
     private String financeSyncError;
 
     public BudgetResponseDTO(Budget budget) {

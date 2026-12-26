@@ -102,6 +102,8 @@ jobs:
           push: true
           build-args: |
             SERVICE_NAME=${{ matrix.service }}
+            APP_VERSION=${{ github.ref_name }}
+            GIT_COMMIT=${{ github.sha }}
           tags: |
             ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:latest
             ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:${{ github.sha }}
@@ -135,6 +137,9 @@ jobs:
           file: ./fitness/Dockerfile
           platforms: linux/amd64
           push: true
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}
+            GIT_COMMIT=${{ github.sha }}
           tags: |
             ${{ env.IMAGE_PREFIX }}/fitness:latest
             ${{ env.IMAGE_PREFIX }}/fitness:${{ github.sha }}

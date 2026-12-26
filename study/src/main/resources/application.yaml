@@ -87,3 +87,9 @@ springdoc:
     disable-swagger-default-url: true
     url: /study/v3/api-docs
     config-url: /study/v3/api-docs/swagger-config
+
+info:
+  app:
+    name: study
+    version: ${APP_VERSION:dev}
+    commit: ${GIT_COMMIT:unknown}

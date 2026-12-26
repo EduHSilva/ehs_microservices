@@ -49,6 +49,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: service-discover
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: service-discover
     healthcheck:
       test: [ "CMD", "wget", "--spider", "-q", "http://localhost:8761/actuator/health" ]
@@ -69,6 +71,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: admin
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: admin
     restart: unless-stopped
     depends_on:
@@ -93,6 +97,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: gateway
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: gateway
     restart: unless-stopped
     depends_on:
@@ -123,6 +129,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: users
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: users
     restart: unless-stopped
     depends_on:
@@ -164,6 +172,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: payments
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: payments
     restart: unless-stopped
     depends_on:
@@ -223,6 +233,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: budgets
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: budgets
     restart: unless-stopped
     depends_on:
@@ -265,6 +277,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: notifications
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: notifications
     restart: unless-stopped
     depends_on:
@@ -297,6 +311,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: finances
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: finances
     restart: unless-stopped
     depends_on:
@@ -336,6 +352,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: assistant
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: assistant
     restart: unless-stopped
     depends_on:
@@ -367,6 +385,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: tasks
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: tasks
     restart: unless-stopped
     depends_on:
@@ -398,6 +418,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_NAME: study
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: study
     restart: unless-stopped
     depends_on:
@@ -440,6 +462,9 @@ services:
     build:
       context: fitness
       dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: fitness
     restart: unless-stopped
     depends_on:

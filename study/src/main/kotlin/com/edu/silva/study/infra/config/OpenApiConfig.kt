@@ -1,5 +1,6 @@
 package com.edu.silva.study.infra.config
 
+import com.edu.silva.common.BuildInfo
 import io.swagger.v3.oas.models.Components
 import io.swagger.v3.oas.models.OpenAPI
 import io.swagger.v3.oas.models.info.Info
@@ -11,15 +12,19 @@ import org.springframework.context.annotation.Configuration
 
 @Configuration
 class OpenApiConfig {
+    companion object {
+        private const val DESCRIPTION = "API responsible for notes, projects, focus sessions, SRS flashcards, " +
+            "ABNT review, exam simulations, monthly free quotas and prepaid study credits"
+    }
+
     @Bean
     fun customOpenAPI(): OpenAPI? {
         return OpenAPI()
             .info(
                 Info()
                     .title("Study API")
-                    .version("1.0.0")
-                    .description("API responsible for notes, projects, focus sessions, SRS flashcards, "
-                        + "ABNT review and exam simulations")
+                    .version(BuildInfo.versionLabel("1.0.0"))
+                    .description(BuildInfo.describe(DESCRIPTION))
             )
             .servers(
                 listOf<Server?>(
