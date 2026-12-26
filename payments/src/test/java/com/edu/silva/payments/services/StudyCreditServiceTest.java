@@ -261,7 +261,7 @@ class StudyCreditServiceTest {
 
         assertThat(handled).isTrue();
         assertThat(pending.getStatus()).isEqualTo(StudyCreditPurchaseStatus.EXPIRED);
-        verify(stripeGateway).deactivatePaymentLink("plink_study");
+        verify(stripeGateway).deactivatePaymentLink("plink_study", null);
         verifyNoInteractions(studyClient);
 
         StudyCreditPurchase second = purchase(StudyCreditPurchaseStatus.PENDING);
@@ -274,7 +274,7 @@ class StudyCreditServiceTest {
 
         assertThat(failed).isTrue();
         assertThat(second.getStatus()).isEqualTo(StudyCreditPurchaseStatus.CANCELED);
-        verify(stripeGateway, org.mockito.Mockito.times(2)).deactivatePaymentLink("plink_study");
+        verify(stripeGateway, org.mockito.Mockito.times(2)).deactivatePaymentLink("plink_study", null);
     }
 
     @Test
@@ -322,8 +322,8 @@ class StudyCreditServiceTest {
         assertThat(expired).isEqualTo(2);
         assertThat(first.getStatus()).isEqualTo(StudyCreditPurchaseStatus.EXPIRED);
         assertThat(second.getStatus()).isEqualTo(StudyCreditPurchaseStatus.EXPIRED);
-        verify(stripeGateway).deactivatePaymentLink("plink_1");
-        verify(stripeGateway).deactivatePaymentLink("plink_2");
+        verify(stripeGateway).deactivatePaymentLink("plink_1", null);
+        verify(stripeGateway).deactivatePaymentLink("plink_2", null);
         verifyNoInteractions(studyClient);
     }
 

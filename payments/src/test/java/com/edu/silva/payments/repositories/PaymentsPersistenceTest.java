@@ -30,6 +30,8 @@ class PaymentsPersistenceTest {
 
     @Autowired
     private ConnectedAccountRepository connectedAccountRepository;
+
+    @Autowired
     private StudyCreditPurchaseRepository studyCreditPurchaseRepository;
 
     @BeforeEach

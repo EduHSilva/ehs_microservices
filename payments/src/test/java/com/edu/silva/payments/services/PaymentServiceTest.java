@@ -55,6 +55,7 @@ class PaymentServiceTest {
     private SubscriptionService subscriptionService;
     @Mock
     private ConnectService connectService;
+    @Mock
     private StudyCreditService studyCreditService;
 
     private PaymentService service;
@@ -175,7 +176,8 @@ class PaymentServiceTest {
                 "BR", "http://localhost", null, null, new BigDecimal("3.99"), 39L);
         PaymentService feeService = new PaymentService(
                 paymentLinkRepository, webhookEventRepository, stripeGateway, budgetsClient,
-                subscriptionService, connectService, new PaymentFeeCalculator(feeSettings));
+                subscriptionService, connectService, new PaymentFeeCalculator(feeSettings),
+                studyCreditService);
         when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
                 budgetId, userId, PaymentLinkStatus.PAID)).thenReturn(Optional.empty());
         when(paymentLinkRepository.findFirstByBudgetIdAndUserIdAndStatusOrderByCreatedDateDesc(
