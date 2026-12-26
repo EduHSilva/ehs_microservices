@@ -40,6 +40,7 @@ public class PaymentService {
     private final SubscriptionService subscriptionService;
     private final ConnectService connectService;
     private final PaymentFeeCalculator feeCalculator;
+    private final StudyCreditService studyCreditService;
 
     public PaymentService(
             PaymentLinkRepository paymentLinkRepository,
@@ -48,7 +49,8 @@ public class PaymentService {
             BudgetsClient budgetsClient,
             SubscriptionService subscriptionService,
             ConnectService connectService,
-            PaymentFeeCalculator feeCalculator
+            PaymentFeeCalculator feeCalculator,
+            StudyCreditService studyCreditService
     ) {
         this.paymentLinkRepository = paymentLinkRepository;
         this.webhookEventRepository = webhookEventRepository;
@@ -57,6 +59,7 @@ public class PaymentService {
         this.subscriptionService = subscriptionService;
         this.connectService = connectService;
         this.feeCalculator = feeCalculator;
+        this.studyCreditService = studyCreditService;
     }
 
     public PaymentLinkResponse createPaymentLink(CreatePaymentLinkRequest request) {
@@ -178,6 +181,8 @@ public class PaymentService {
 
         var optionalLink = paymentLinkRepository.findByStripePaymentLinkId(event.stripePaymentLinkId());
         if (optionalLink.isEmpty()) {
+            // Pode ser uma compra de crédito avulso de estudo (Payment Link próprio).
+            studyCreditService.handleWebhookEvent(event, targetStatus, event.stripePaymentLinkId());
             return;
         }
 
@@ -214,6 +219,7 @@ public class PaymentService {
                 // Mantém o link ACTIVE para nova tentativa no próximo ciclo.
             }
         }
+        expired += studyCreditService.expirePendingBefore(cutoff);
         return expired;
     }
 

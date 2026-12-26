@@ -65,6 +65,12 @@ public class PaymentExceptions {
         }
     }
 
+    public static class StudyCallbackException extends RuntimeException {
+        public StudyCallbackException(String message) {
+            super(message);
+        }
+    }
+
     public static class UsersClientException extends RuntimeException {
         public UsersClientException(String message) {
             super(message);

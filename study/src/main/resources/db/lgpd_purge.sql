@@ -9,7 +9,8 @@ DECLARE
     v_children text;
     v_covered text[] := ARRAY['folders', 'notes', 'projects', 'project_stages', 'project_versions', 'focus_sessions',
                               'flashcard_decks', 'flashcards', 'flashcard_audios',
-                              'simulations', 'simulation_attempts'];
+                              'simulations', 'simulation_attempts',
+                              'study_monthly_usage', 'study_credit_accounts', 'study_credit_ledger'];
 BEGIN
     IF p_user_id IS NULL THEN
         RAISE EXCEPTION 'lgpd_purge_user: p_user_id é obrigatório';
@@ -112,6 +113,18 @@ BEGIN
     DELETE FROM simulations WHERE user_id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES ('simulations', v_count);
+
+    DELETE FROM study_credit_ledger WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('study_credit_ledger', v_count);
+
+    DELETE FROM study_credit_accounts WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('study_credit_accounts', v_count);
+
+    DELETE FROM study_monthly_usage WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('study_monthly_usage', v_count);
 
     RETURN QUERY SELECT c.tabela, c.excluidos FROM _lgpd_purge_counts c ORDER BY c.tabela;
 END;

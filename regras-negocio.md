@@ -106,11 +106,13 @@
   (`/internal/assistant/**`), `budgets -> payments` (`/internal/payment-links`),
   `payments -> budgets` (`/internal/budgets/payment-status`), `apps -> payments`
   (`/internal/entitlements`), `payments -> users` (`/internal/profiles?ids=`),
-  `finances -> payments` (`/internal/entitlements?userId=`, usado pelos gates de plano)
-  e `budgets -> finances` (`/internal/finance/**`) usam o segredo compartilhado
-  `X-Internal-Token` (comparação em tempo constante; ausente/errado/blank → 403, falha
-  fechada) e nunca são expostas ao cliente; o `finances` também consulta
-  `/internal/profiles` do `users` para vincular convites a contas existentes.
+  `finances -> payments` (`/internal/entitlements?userId=`, usado pelos gates de plano),
+  `budgets -> finances` (`/internal/finance/**`), `study -> payments`
+  (`/internal/study/credit-purchases`) e `payments -> study`
+  (`/internal/study/credits/confirm`) usam o segredo compartilhado `X-Internal-Token`
+  (comparação em tempo constante; ausente/errado/blank → 403, falha fechada) e nunca são
+  expostas ao cliente; o `finances` também consulta `/internal/profiles` do `users` para
+  vincular convites a contas existentes.
 - No `fitness`, o gateway garante apenas `aud` + role `HEALTH_*`; o serviço valida o
   vínculo aluno ↔ profissional, o domínio (treinos vs dieta) e o modo somente leitura do
   aluno.
@@ -219,7 +221,7 @@
 - **Entitlements** (`GET /payments/internal/entitlements?userId=`, `X-Internal-Token`, gateway 404; também embutidos em `GET /payments/subscriptions/me`): `apps` traz sempre `FINANCES`, `BUDGETS` e `FITNESS` (`STUDY` não é exposto). Assinatura efetivamente elegível (`TRIALING`/`ACTIVE`/`GRACE` com `graceUntil` futuro e período não vencido quando `cancel_at_period_end`) libera os apps do plano em `plan=PAY`; sem assinatura elegível o app fica `FREE`; várias assinaturas elegíveis → união dos apps. `ADMIN` recebe sempre os 3 apps em `PAY` sem assinatura (via `X-User-Roles` em `/subscriptions/me` ou perfil do `users` na rota interna, consultado em best-effort). `limits` com `null` = ilimitado; formatos exatos em [`payments/README.md`](payments/README.md).
 - **ADMIN** (`/payments/admin/subscriptions...`, role `ADMIN` obrigatória no gateway e no serviço): listagem paginada com filtros `status` (efetivo), `planCode`, `cycle`, `userId`; cancelamento imediato ou no fim do período (`atPeriodEnd`); reembolso da última cobrança paga; `resync` do estado canônico. Ações sem vínculo Stripe quando exigem Stripe → 409; já cancelada → 409; falha do Stripe → 502/503. O usuário comum nunca acessa essas rotas (403).
 - **Segurança/LGPD**: sem dados de cartão no banco (checkout/portal hospedados no Stripe); nenhuma URL de checkout/portal, segredo, token ou id de cobrança vai para log/erro/OpenAPI; respostas de erro do gateway são genéricas (502/503). `lgpd_purge_user` apaga `subscriptions`, `stripe_customers` e `payment_links` do titular; a exclusão do Customer/assinaturas no Stripe não é feita pela função SQL (limitação operacional documentada).
-- **Escopo**: fase 1 entrega catálogo, cobrança recorrente, webhooks, entitlements e ADMIN; os gates de plano dos apps são descritos em §5.3 e nos READMEs de cada serviço.
+- **Escopo**: fase 1 entrega catálogo, cobrança recorrente, webhooks, entitlements e ADMIN; os gates de plano dos apps são descritos em §5.3 e nos READMEs de cada serviço. `STUDY` fica fora do catálogo/entitlements e usa cotas + créditos avulsos (§5.4).
 
 ## 5.3 Assinaturas — gates de plano (Finanças piloto)
 
@@ -249,6 +251,21 @@
   convites recebidos pelo convidado continua permitido no FREE. O contrato detalhado de
   402, cache e resiliência está em [`finances/README.md`](finances/README.md).
 
+## 5.4 Estudos: cotas mensais free + créditos avulsos
+
+- **Modelo**: `STUDY` não tem assinatura recorrente no catálogo. Cada usuário tem cota mensal gratuita de **1 revisão ABNT** (`abntReview`; compartilhada entre `POST /study/review/analyze` e `/analyze-url`) e **1 geração de simulado** (`simulation`; `POST /study/simulations/generate`). Excedente consome **1 crédito avulso de R$ 5,00** (`500` centavos BRL), compartilhado entre os dois recursos, sem expiração.
+- **Contagem e fuso**: uso mensal persistido por `user_id` + recurso + mês `YYYY-MM` em `study_monthly_usage`; o mês vira em `America/Sao_Paulo` (`STUDY_CREDITS_TIME_ZONE`, configurável), zerando a cota gratuita sem apagar histórico. Limites gratuitos configuráveis (`STUDY_FREE_REVIEW_LIMIT`/`STUDY_FREE_SIMULATION_LIMIT`, padrão 1) e preço (`STUDY_CREDIT_PRICE_CENTS`, padrão 500; igual no `study` e no `payments`).
+- **Créditos**: `study_credit_accounts` (saldo) + `study_credit_ledger` (`PURCHASE`/`CONSUME`, com `purchase_id` único para idempotência). O crédito só é debitado após a ação concluir com sucesso (reserva antes, devolução em falha; falha não incrementa cota nem debita crédito). Bloqueio por limite ocorre antes de chamar extração/ABNT/Groq. Concorrência tratada com lock pessimista e retry único em violação de unicidade (sem saldo negativo nem excesso de uso). **ADMIN** ignora limites/créditos e não consome cota nem crédito.
+- **402**: sem cota e sem crédito, a ação é bloqueada com **402** `{"code":"PLAN_LIMIT_EXCEEDED","feature":"abntReview|simulation","limit":<n>,"current":<n|null>,"message":"..."}` (JSON cru, mesmo contrato de `finances`; a ação não executa).
+- **Rotas do usuário** (gateway `/study/**`; `X-User-ID`, nunca `userId` do corpo/query):
+  - `GET /study/credits` — resumo do mês corrente, fuso, flag `admin`, uso/limite por recurso (`abntReview`, `simulation`), saldo de créditos e preço em centavos (envelope `DefaultResponse`).
+  - `POST /study/credits/purchase` — corpo opcional `{ "returnUrl": "http/https?" }`; chama o `payments` e devolve `{ paymentId, url, amountCents, currency, status }` (envelope `DefaultResponse`) para redirecionar ao checkout. `payments` indisponível/sem Stripe → **503**; falha do Stripe → **502**; nunca 402. URLs de pagamento não são logadas.
+- **Rotas internas** (gateway 404, `X-Internal-Token` tempo constante):
+  - `POST /payments/internal/study/credit-purchases` (`{ userId, returnUrl? }`) — o `payments` cria/reaproveita compra `PENDING` do usuário com link Stripe fixo de 500 BRL, persiste em `study_credit_purchases` e devolve `{ id, userId, stripePaymentLinkId, url, amountCents, currency, status, paidAt, createdAt }`.
+  - `POST /study/internal/study/credits/confirm` (`{ purchaseId, userId, amountCents, currency, paidAt? }`) — confirma o crédito de forma **idempotente por `purchaseId`** (reenvio → `credited:false`), validando valor igual ao preço configurado e moeda `BRL` (divergência → 400; compra de outro usuário → 409); resposta `{ purchaseId, credited, creditsBalance }`.
+- **Webhook**: o webhook público do `payments` também trata os eventos do link de crédito de estudo (`checkout.session.completed` pago/`async_payment_succeeded` → `PAID` + callback ao `study`; `expired` → `EXPIRED`; `async_payment_failed` → `CANCELED`, sem callback). Valor/moeda divergentes não creditam. Se o callback ao `study` falhar, o evento **não** é marcado como processado e o webhook responde **500** para o Stripe reenviar; o retry reconfirma de forma idempotente (um crédito por compra). O job de expiração do `payments` também expira compras `PENDING` antigas.
+- **Segurança/LGPD**: `study` e `payments` não confiam em `userId` do corpo nas rotas de usuário; tokens, segredos e URLs de pagamento nunca entram em log/erro; o `payments` sobe sem Stripe (compra → 503). `lgpd_purge_user` do `study` apaga `study_monthly_usage`, `study_credit_accounts` e `study_credit_ledger`; a do `payments` apaga `study_credit_purchases`.
+
 ## 6. Exclusão de dados
 
 - Exclusões de negócio são **soft delete** (`status = DELETED` + `@SQLRestriction`).
@@ -257,10 +274,11 @@
 - **Exceção consciente**: a solicitação de exclusão de dados do titular (LGPD, só por
   e-mail) faz **hard delete** via `lgpd_purge_user` apenas nos fluxos de purga
   (`scripts/purge-user`); todo o resto continua soft delete.
-- No `payments`, a purga cobre `payment_links`, `connected_accounts`, `subscriptions` e
-  `stripe_customers`; a remoção do Stripe Customer/assinaturas/faturas e da conta
-  conectada no Stripe não é executada pela função SQL e precisa ser tratada
-  operacionalmente (limitação conhecida).
+- No `payments`, a purga cobre `payment_links`, `connected_accounts`, `subscriptions`,
+  `stripe_customers` e `study_credit_purchases`; no `study`, cobre também
+  `study_monthly_usage`, `study_credit_accounts` e `study_credit_ledger`; a remoção do
+  Stripe Customer/assinaturas/faturas e da conta conectada no Stripe não é executada
+  pela função SQL e precisa ser tratada operacionalmente (limitação conhecida).
 
 ## 7. Links e páginas centrais
 

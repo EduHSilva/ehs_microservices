@@ -75,6 +75,14 @@ public class GlobalExceptionsHandler {
                 .body(new ApiError("Falha ao notificar atualização de pagamento"));
     }
 
+    @ExceptionHandler(PaymentExceptions.StudyCallbackException.class)
+    public ResponseEntity<ApiError> handleStudyCallbackFailure(
+            PaymentExceptions.StudyCallbackException ex
+    ) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(new ApiError("Falha ao confirmar crédito de estudo"));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> handleInvalidBody(MethodArgumentNotValidException ex) {
         String message = ex.getBindingResult().getFieldErrors().stream()

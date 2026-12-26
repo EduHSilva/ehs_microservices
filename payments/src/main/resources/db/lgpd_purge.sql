@@ -7,7 +7,7 @@ DECLARE
     v_count bigint;
     v_missing text;
     v_children text;
-    v_covered text[] := ARRAY['payment_links', 'stripe_customers', 'subscriptions', 'connected_accounts'];
+    v_covered text[] := ARRAY['payment_links', 'stripe_customers', 'subscriptions', 'study_credit_purchases', 'connected_accounts'];
 BEGIN
     IF p_user_id IS NULL THEN
         RAISE EXCEPTION 'lgpd_purge_user: p_user_id é obrigatório';
@@ -62,6 +62,10 @@ BEGIN
     DELETE FROM payment_links WHERE user_id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES ('payment_links', v_count);
+
+    DELETE FROM study_credit_purchases WHERE user_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('study_credit_purchases', v_count);
 
     DELETE FROM connected_accounts WHERE user_id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;

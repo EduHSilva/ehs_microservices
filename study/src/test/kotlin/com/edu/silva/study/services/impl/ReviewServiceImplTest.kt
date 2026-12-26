@@ -20,7 +20,7 @@ class ReviewServiceImplTest {
     fun setUp() {
         extractor = Mockito.mock(DocumentTextExtractor::class.java)
         analyzer = Mockito.mock(AbntAnalyzer::class.java)
-        service = ReviewServiceImpl(extractor, analyzer)
+        service = ReviewServiceImpl(extractor, analyzer, StubStudyCreditsService())
     }
 
     private fun report(fileName: String? = "doc.pdf") = ReviewReportResponseDTO(
