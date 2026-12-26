@@ -83,7 +83,11 @@
 | `STUDY` | `STUDY` |
 | `FITNESS` | `HEALTH_USER`, `HEALTH_PERSONAL`, `HEALTH_NUTRITIONIST` |
 
-- `ADMIN` passa em todos os apps (acesso administrativo).
+- `ADMIN` passa em todos os apps (acesso administrativo) e **passa sem limites de
+  assinatura em todos os apps**: dispensa assinatura/gates e não consulta o `payments`
+  nos pontos de bloqueio por limite (402). Nas rotas da biblioteca do `fitness` ainda
+  precisa da role do domínio (`HEALTH_PERSONAL`/`HEALTH_NUTRITIONIST`) para acessar a
+  rota; com a role, a criação de modelos é ilimitada.
 - Role `ADMIN` só existe via seed; não pode ser concedida nem removida pela API.
 - Roles de ADMIN são geridas apenas por ADMIN; o próprio usuário não altera as suas.
 - O gateway valida token e, para os serviços com `AppScope` (`budgets`, `finances`,
@@ -105,7 +109,9 @@
   consultas internas `fitness -> users` (`/internal/profiles*`), `assistant -> finances`
   (`/internal/assistant/**`), `budgets -> payments` (`/internal/payment-links`),
   `payments -> budgets` (`/internal/budgets/payment-status`), `apps -> payments`
-  (`/internal/entitlements`), `payments -> users` (`/internal/profiles?ids=`),
+  (`/internal/entitlements`), `fitness -> payments`
+  (`/internal/entitlements?userId=`, usado pelos gates do Fitness),
+  `payments -> users` (`/internal/profiles?ids=`),
   `finances -> payments` (`/internal/entitlements?userId=`, usado pelos gates de plano),
   `budgets -> finances` (`/internal/finance/**`), `study -> payments`
   (`/internal/study/credit-purchases`) e `payments -> study`
@@ -175,6 +181,14 @@
   vínculo ativo; consultas usam o aluno-alvo validado, nunca um id arbitrário do payload.
   Escrita exige role do domínio + vínculo; aluno com profissional ativo no domínio é
   somente leitura. Config e acompanhamento diário são privados do aluno.
+- No `fitness`, a **biblioteca de modelos** (treinos do personal e refeições do
+  nutricionista) pertence ao profissional (`author_id`) e é privada: modelo de outro
+  profissional ou inexistente → 404. Aplicar um modelo (`POST library/.../:id/apply`)
+  copia o conteúdo para um treino/refeição novo do aluno em modo **snapshot** (sem
+  vínculo com o modelo): editar/apagar o modelo não altera os dados do aluno e
+  editar/apagar o treino/refeição do aluno não altera o modelo. O `from-workout` cria
+  um modelo novo a partir de um treino do aluno (também snapshot). Aplicar não cria
+  vínculo aluno ↔ profissional e exige o alvo via `WriteTarget` no domínio correto.
 - `@Filter` **não** vale para `findById`: leituras por id sempre usam variante por usuário.
 - Bulk updates precisam repetir o filtro do dono (`AND user_id = :userId`; no `fitness`,
   `AND student_id = :studentId`).
@@ -266,6 +280,41 @@
 - **Webhook**: o webhook público do `payments` também trata os eventos do link de crédito de estudo (`checkout.session.completed` pago/`async_payment_succeeded` → `PAID` + callback ao `study`; `expired` → `EXPIRED`; `async_payment_failed` → `CANCELED`, sem callback). Valor/moeda divergentes não creditam. Se o callback ao `study` falhar, o evento **não** é marcado como processado e o webhook responde **500** para o Stripe reenviar; o retry reconfirma de forma idempotente (um crédito por compra). O job de expiração do `payments` também expira compras `PENDING` antigas.
 - **Segurança/LGPD**: `study` e `payments` não confiam em `userId` do corpo nas rotas de usuário; tokens, segredos e URLs de pagamento nunca entram em log/erro; o `payments` sobe sem Stripe (compra → 503). `lgpd_purge_user` do `study` apaga `study_monthly_usage`, `study_credit_accounts` e `study_credit_ledger`; a do `payments` apaga `study_credit_purchases`.
 
+## 5.5 Assinatura Fitness (profissional free x pago)
+
+- Plano único do **profissional** (`HEALTH_PERSONAL`/`HEALTH_NUTRITIONIST`); `HEALTH_USER`
+  (aluno) não tem limites próprios. Free: até **10 alunos ativos** + biblioteca com
+  **5 modelos de treino e 5 modelos de refeição** (não deletados, por autor/tipo). Pago
+  (R$ 50/mês ou plano "Tudo"): alunos e biblioteca ilimitados. Cancelamento/downgrade
+  mantém os dados e só bloqueia criação que exceda o free.
+- **Contagem de alunos:** vínculos `ACTIVE` não deletados do profissional, por
+  `student_id` distinto; `PENDING` (e `DECLINED`/`REVOKED`/`ENDED`/`EXPIRED`) não
+  conta; aluno com personal + nutricionista conta 1 por profissional (o mesmo aluno nos
+  dois domínios do mesmo profissional conta uma vez; profissionais diferentes contam
+  cada um o seu).
+- **Entitlements:** o `fitness` consulta
+  `GET {PAYMENTS_SERVICE_URL}/internal/entitlements?userId=<uuid>` com
+  `X-Internal-Token` e lê `apps.FITNESS` (`plan` `FREE`/`PAY`, `features.unlimitedStudents`/
+  `unlimitedLibrary`, `limits.activeStudents`/`workoutTemplates`/`mealTemplates`). Cache
+  em memória por usuário TTL 60 s (LRU, máx. 10 mil entradas); em falha/timeout/JSON
+  inválido/plano desconhecido usa o último valor conhecido por até 24 h e depois FREE;
+  sem `PAYMENTS_SERVICE_URL` ou sem `INTERNAL_TOKEN` sobe sem rede e aplica FREE; nunca
+  libera ilimitado por engano; token/payload não entram em log. Envs:
+  `PAYMENTS_SERVICE_URL` (padrão `http://localhost:8282`; compose `http://payments:8282`),
+  `FITNESS_ENTITLEMENTS_TIMEOUT_SECONDS=3`, `FITNESS_ENTITLEMENTS_CACHE_TTL_SECONDS=60`,
+  `FITNESS_ENTITLEMENTS_STALE_SECONDS=86400`, `FITNESS_ENTITLEMENTS_MAX_ENTRIES=10000`.
+- **Gates (criação que excederia o limite → HTTP 402):** criar convite (`POST students`),
+  aceitar convite (revalida o limite do profissional; se o aluno já é ativo com ele no
+  outro domínio, não soma e não bloqueia) e criar modelo na biblioteca
+  (`POST library/workouts`, `POST library/workouts/from-workout`, `POST library/meals`).
+  O `resend` de convite não é gated (só reenvia um convite `PENDING` existente, não cria
+  convite nem vínculo ativo). Leitura, edição, exclusão, aplicação de modelos e gestão
+  dos vínculos existentes não bloqueiam. `ADMIN` passa sem limites (não consulta o
+  `payments`; no aceite, o profissional `ADMIN` também é dispensado).
+- **Corpo do 402 (sem envelope):** `{"code":"PLAN_LIMIT_EXCEEDED","feature":"activeStudents"|"workoutTemplates"|"mealTemplates","limit":<n>,"current":<n>,"message":"<pt-BR amigável>"}`.
+  Os fronts tratam 402 como oferta de upgrade; `X-User-ID` ausente = 401 e role/domínio
+  ausente = 403 continuam distintos.
+
 ## 6. Exclusão de dados
 
 - Exclusões de negócio são **soft delete** (`status = DELETED` + `@SQLRestriction`).
@@ -273,7 +322,12 @@
 - Registros excluídos continuam no banco para histórico/auditoria.
 - **Exceção consciente**: a solicitação de exclusão de dados do titular (LGPD, só por
   e-mail) faz **hard delete** via `lgpd_purge_user` apenas nos fluxos de purga
-  (`scripts/purge-user`); todo o resto continua soft delete.
+  (`scripts/purge-user`); todo o resto continua soft delete. No `fitness`,
+  `lgpd_purge_user` também apaga a biblioteca de modelos do profissional
+  (`workout_template_exercises`/`workout_templates` e
+  `meal_template_foods`/`meal_templates`, escopados por `author_id = p_user_id`,
+  filhos antes dos pais e antes de `foods`), preservando os catálogos globais
+  (`exercises` e `foods` com `author_id` nulo).
 - No `payments`, a purga cobre `payment_links`, `connected_accounts`, `subscriptions`,
   `stripe_customers` e `study_credit_purchases`; no `study`, cobre também
   `study_monthly_usage`, `study_credit_accounts` e `study_credit_ledger`; a remoção do

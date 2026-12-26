@@ -1,6 +1,7 @@
 package links
 
 import (
+	"strings"
 	"time"
 
 	"health/schemas/link"
@@ -93,6 +94,7 @@ func PendingFor(professionalID, email string, domain link.Domain) (link.StudentP
 	return relation, err == nil
 }
 
+// ActiveForProfessionalList lists the active links of a professional.
 func ActiveForProfessionalList(professionalID string, domain link.Domain) ([]link.StudentProfessional, error) {
 	var relations []link.StudentProfessional
 	query := db.Where("professional_id = ? AND status = ?", professionalID, link.StatusActive)
@@ -101,6 +103,57 @@ func ActiveForProfessionalList(professionalID string, domain link.Domain) ([]lin
 	}
 	err := query.Order("domain, student_name").Find(&relations).Error
 	return relations, err
+}
+
+// CountDistinctActiveStudents counts the distinct active students in a set of
+// relations. PENDING/declined/ended rows, soft-deleted rows and empty student
+// IDs are ignored, and a student linked in more than one domain for the same
+// professional counts once.
+func CountDistinctActiveStudents(relations []link.StudentProfessional) int {
+	seen := make(map[string]bool, len(relations))
+	for _, relation := range relations {
+		if relation.Status != link.StatusActive || relation.DeletedAt.Valid {
+			continue
+		}
+		if relation.StudentID == nil {
+			continue
+		}
+		studentID := strings.TrimSpace(*relation.StudentID)
+		if studentID == "" {
+			continue
+		}
+		seen[studentID] = true
+	}
+	return len(seen)
+}
+
+// ActiveRelationsForProfessional returns the active, non-deleted links of a
+// professional across every domain.
+func ActiveRelationsForProfessional(professionalID string) ([]link.StudentProfessional, error) {
+	relations := make([]link.StudentProfessional, 0)
+	err := db.
+		Where("professional_id = ? AND status = ?", professionalID, link.StatusActive).
+		Find(&relations).Error
+	return relations, err
+}
+
+// CountActiveStudents counts the distinct active students of a professional.
+func CountActiveStudents(professionalID string) (int, error) {
+	relations, err := ActiveRelationsForProfessional(professionalID)
+	if err != nil {
+		return 0, err
+	}
+	return CountDistinctActiveStudents(relations), nil
+}
+
+// ProfessionalHasActiveStudent reports whether the student already counts as
+// an active student of the professional (any domain).
+func ProfessionalHasActiveStudent(professionalID, studentID string) bool {
+	var count int64
+	db.Model(&link.StudentProfessional{}).
+		Where("professional_id = ? AND student_id = ? AND status = ?", professionalID, studentID, link.StatusActive).
+		Count(&count)
+	return count > 0
 }
 
 func FindActive(id uint) (link.StudentProfessional, bool) {

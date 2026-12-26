@@ -38,6 +38,17 @@ func AcceptInviteHandler(ctx *gin.Context) {
 		return
 	}
 
+	if exceeded, err := acceptPlanLimit(relation.ProfessionalID, caller.ID); err != nil {
+		if logger != nil {
+			logger.ErrF("error checking active student limit: %v", err)
+		}
+		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizerOf(ctx))
+		return
+	} else if exceeded != nil {
+		helper.SendPlanLimitExceeded(ctx, exceeded.Feature, exceeded.Limit, exceeded.Current, exceeded.Message)
+		return
+	}
+
 	now := time.Now()
 	name := caller.Username
 	if name == "" {

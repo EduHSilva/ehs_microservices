@@ -106,6 +106,12 @@ func (r ExerciseWorkoutRequest) techniqueValues() (technique string, sets, dropP
 	}
 }
 
+// BuildExerciseWorkout exposes buildExerciseWorkout so other handlers (library
+// templates) apply the same technique defaults and field mapping.
+func BuildExerciseWorkout(request ExerciseWorkoutRequest, workoutID uint, position int) workout.ExerciseWorkout {
+	return buildExerciseWorkout(request, workoutID, position)
+}
+
 // buildExerciseWorkout converts the request into the stored row, applying the
 // technique defaults and preserving the plan order.
 func buildExerciseWorkout(request ExerciseWorkoutRequest, workoutID uint, position int) workout.ExerciseWorkout {

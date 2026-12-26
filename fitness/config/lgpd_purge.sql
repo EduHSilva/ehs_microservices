@@ -8,11 +8,13 @@ DECLARE
     v_missing text;
     v_children text;
     v_covered text[] := ARRAY['exercises', 'exercise_workouts', 'foods', 'histories',
-                              'load_changes', 'meal_foods', 'meals', 'strava_activities',
+                              'load_changes', 'meal_foods', 'meal_template_foods',
+                              'meal_templates', 'meals', 'strava_activities',
                               'strava_connections', 'strava_oauth_states',
                               'student_professionals',
                               'training_plan_phase_workouts', 'training_plan_phases',
-                              'training_plans', 'user_configs', 'workout_logs', 'workouts'];
+                              'training_plans', 'user_configs', 'workout_logs',
+                              'workout_template_exercises', 'workout_templates', 'workouts'];
 BEGIN
     IF p_user_id IS NULL THEN
         RAISE EXCEPTION 'lgpd_purge_user: p_user_id é obrigatório';
@@ -109,6 +111,31 @@ BEGIN
      WHERE student_id = p_user_id OR author_id = p_user_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     INSERT INTO _lgpd_purge_counts VALUES ('meals', v_count);
+
+    -- Biblioteca de modelos do profissional: filhos primeiro, depois os modelos.
+    DELETE FROM workout_template_exercises
+     WHERE template_id IN (
+         SELECT id FROM workout_templates WHERE author_id = p_user_id
+     );
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('workout_template_exercises', v_count);
+
+    DELETE FROM workout_templates
+     WHERE author_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('workout_templates', v_count);
+
+    DELETE FROM meal_template_foods
+     WHERE template_id IN (
+         SELECT id FROM meal_templates WHERE author_id = p_user_id
+     );
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('meal_template_foods', v_count);
+
+    DELETE FROM meal_templates
+     WHERE author_id = p_user_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    INSERT INTO _lgpd_purge_counts VALUES ('meal_templates', v_count);
 
     -- Só a biblioteca pessoal sai; o catálogo global (author_id nulo) permanece.
     DELETE FROM foods WHERE author_id = p_user_id;
