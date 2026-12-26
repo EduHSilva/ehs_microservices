@@ -177,7 +177,7 @@ public class StudyCreditService {
 
     private void deactivateBestEffort(String stripePaymentLinkId) {
         try {
-            stripeGateway.deactivatePaymentLink(stripePaymentLinkId);
+            stripeGateway.deactivatePaymentLink(stripePaymentLinkId, null);
         } catch (RuntimeException ignored) {
             // Link pode já estar inativo no provedor; a transição local não depende disso.
         }
