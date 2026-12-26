@@ -9,13 +9,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23216B4F'/%3E%3Cpath d='M18 16h28v7H26v6h18v7H26v6h20v7H18z' fill='%23ffffff'/%3E%3C/svg%3E">
-  <meta name="description" content="EHS Solutions: orçamentos e propostas, finanças pessoais e do negócio, gestão de alunos para personal e nutricionista e estudos. Comece no plano gratuito.">
+  <meta name="description" content="EHS Solutions: orçamentos e propostas, finanças pessoais e do negócio, gestão de alunos para personal e nutricionista e estudos. Comece no plano gratuito e assine quando precisar, com teste grátis de 3 dias.">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#216B4F">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16170F">
   <meta name="robots" content="index, follow">
   <meta property="og:type" content="website">
   <meta property="og:title" content="EHS Solutions — aplicativos para o seu trabalho e a sua rotina">
-  <meta property="og:description" content="Orçamentos, finanças, fitness e estudos com a mesma conta. Plano gratuito para começar.">
+  <meta property="og:description" content="Orçamentos, finanças, fitness e estudos com a mesma conta. Plano gratuito para começar e teste grátis de 3 dias nos planos pagos.">
   <meta property="og:locale" content="pt_BR">
   <style>
     /* ============================================================
@@ -322,6 +322,69 @@
     .card.study { --accent: var(--accent-study); }
     .card.extra { --accent: var(--accent-neutral); }
 
+    /* Planos */
+    .free-strip {
+      display: flex; flex-wrap: wrap; gap: 16px 28px;
+      align-items: center; justify-content: space-between;
+      padding: 22px 24px; margin-bottom: 22px;
+      border: 1px solid var(--border); border-radius: var(--radius-xl);
+      background: color-mix(in srgb, var(--primary-soft) 45%, var(--surface));
+    }
+    .free-strip h3 { margin: 0 0 4px; font-size: 1.05rem; font-weight: 600; letter-spacing: -.01em; }
+    .free-strip p { margin: 0; color: var(--muted); font-size: .88rem; }
+    .free-list {
+      flex: 1 1 520px; display: grid; gap: 6px 18px;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      margin: 0; padding: 0; list-style: none;
+      font-size: .82rem; color: var(--text);
+    }
+    .free-list li { position: relative; padding-left: 16px; }
+    .free-list li::before { content: "✓"; position: absolute; left: 0; color: var(--primary); font-weight: 700; }
+    .pricing-grid {
+      display: grid; gap: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    }
+    .price-card {
+      --accent: var(--primary);
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-soft);
+    }
+    .price-card.finances { --accent: var(--accent-finances); }
+    .price-card.budgets { --accent: var(--accent-budgets); }
+    .price-card.fitness { --accent: var(--accent-fitness); }
+    .price-card.all { --accent: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); box-shadow: var(--shadow); }
+    .price-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .price-tag { font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+    .price-badge {
+      margin-left: auto; padding: 2px 8px; border-radius: var(--radius-sm);
+      background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+      color: var(--accent); font-size: .64rem; font-weight: 700;
+      letter-spacing: .04em; text-transform: uppercase;
+    }
+    .price-trial { margin: 0; color: var(--muted); font-size: .74rem; font-weight: 600; }
+    .price-value { display: flex; align-items: baseline; gap: 4px; color: var(--text); }
+    .price-value strong { font: 600 1.9rem/1 var(--font-heading); letter-spacing: -.02em; }
+    .price-value span { color: var(--muted); font-size: .8rem; }
+    .price-cycles { margin: -4px 0 2px; color: var(--muted); font-size: .76rem; line-height: 1.45; }
+    .price-list { display: grid; gap: 7px; margin: 2px 0 4px; padding: 0; list-style: none; font-size: .84rem; color: var(--text); }
+    .price-list li { display: flex; gap: 8px; align-items: flex-start; }
+    .price-list li::before { content: "✓"; color: var(--accent); font-weight: 700; line-height: 1.35; }
+    .price-cta { margin-top: auto; align-self: flex-start; }
+    .pricing-note {
+      margin: 18px 0 0; padding: 16px 18px;
+      border: 1px dashed var(--border-strong); border-radius: var(--radius-lg);
+      background: color-mix(in srgb, var(--bg) 55%, var(--surface));
+      color: var(--muted); font-size: .82rem; line-height: 1.55;
+    }
+    .pricing-note p { margin: 0; }
+    .pricing-note p + p { margin-top: 6px; }
+    .pricing-note strong { color: var(--text); }
+    .cta-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
     /* Como funciona */
     .steps {
       display: grid; gap: 20px;
@@ -375,6 +438,11 @@
     @media (max-width: 640px) {
       .hero-actions .btn { flex: 1 1 auto; }
       .cta-band .btn { width: 100%; }
+      .cta-actions { width: 100%; }
+    }
+    @media (max-width: 520px) {
+      .pricing-grid { grid-template-columns: 1fr; }
+      .price-cta { width: 100%; }
     }
   </style>
 </head>
@@ -392,10 +460,11 @@
       </a>
       <nav class="nav-links" aria-label="Navegação principal">
         <a href="#produtos">Produtos</a>
+        <a href="#planos">Planos</a>
         <a href="#como-funciona">Como funciona</a>
         <a href="mailto:edu.slhenrique@gmail.com?subject=Quero%20conhecer%20os%20planos%20da%20EHS">Contato</a>
       </nav>
-      <a class="btn btn-primary btn-sm" href="mailto:edu.slhenrique@gmail.com?subject=Quero%20conhecer%20os%20planos%20da%20EHS">Falar com a gente</a>
+      <a class="btn btn-primary btn-sm" href="#planos">Ver planos</a>
     </div>
   </header>
 
@@ -405,16 +474,20 @@
       <h1>Um aplicativo para cada parte do seu <span>trabalho</span></h1>
       <p>
         Orçamentos, finanças, gestão de alunos e estudos em aplicativos profissionais
-        com a mesma conta. Comece no plano gratuito e ative recursos avançados quando fizer sentido.
+        com a mesma conta. Comece no plano gratuito e assine quando precisar, com teste grátis de 3 dias.
       </p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="#produtos">Conhecer os produtos</a>
-        <a class="btn btn-ghost" href="mailto:edu.slhenrique@gmail.com?subject=Quero%20conhecer%20os%20planos%20da%20EHS">Falar com a gente</a>
+        <a class="btn btn-primary" href="#planos">Ver planos</a>
+        <a class="btn btn-ghost" href="#produtos">Conhecer os produtos</a>
       </div>
       <ul class="trust">
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
           Plano gratuito para começar
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          Teste grátis de 3 dias nos planos pagos
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
@@ -447,7 +520,8 @@
             <ul class="features">
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Clientes, itens e totais automáticos</li>
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Kanban de etapas e acompanhamento</li>
-              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Plano gratuito; PDF personalizado e envio por WhatsApp nos planos pagos</li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Link de pagamento com Pix e cartão e recebimento direto via Stripe Connect</li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Integração automática com o Finanças no plano pago</li>
             </ul>
             <span class="go">Conhecer Orçamentos
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -466,6 +540,7 @@
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Lançamentos, recorrências e categorias</li>
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Cartões, limites e faturas</li>
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Metas e visão mensal</li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Plano gratuito com limites; contas e cartões ilimitados no pago</li>
             </ul>
             <span class="go">Conhecer Finanças
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -484,6 +559,7 @@
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Treinos, dietas e agenda semanal</li>
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Convites e vínculo aluno ↔ profissional</li>
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Acompanhamento no app do aluno</li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Grátis com até 10 alunos ativos e biblioteca de 5 treinos + 5 refeições; pago ilimitado</li>
             </ul>
             <span class="go">Conhecer Fitness
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -502,6 +578,7 @@
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Tarefas recorrentes e metas diárias, semanais e mensais</li>
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Revisões e acompanhamento</li>
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Visão por dia e por semana</li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>1 revisão ABNT e 1 simulado com IA por mês grátis; excedente por crédito de R$ 5</li>
             </ul>
             <span class="go">Conhecer Estudos
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -527,6 +604,102 @@
       </div>
     </section>
 
+    <section id="planos" aria-labelledby="planos-titulo">
+      <div class="wrap">
+        <div class="section-head">
+          <span class="eyebrow">Planos</span>
+          <h2 id="planos-titulo">Comece grátis e assine quando fizer sentido</h2>
+          <p>Cada produto tem seu plano pago, com assinatura segura via Stripe e teste grátis de 3 dias. Escolha o ciclo mensal, trimestral (-5%) ou anual (-10%).</p>
+        </div>
+
+        <div class="free-strip">
+          <div>
+            <h3>Plano gratuito para começar</h3>
+            <p>Use os aplicativos no seu ritmo, sem cartão de crédito.</p>
+          </div>
+          <ul class="free-list">
+            <li><strong>Finanças:</strong> 1 conta PF + 1 conta PJ e 1 cartão ativo por conta</li>
+            <li><strong>Orçamentos:</strong> fluxo completo de clientes, propostas, aprovação e kanban</li>
+            <li><strong>Estudos:</strong> 1 revisão ABNT + 1 simulado com IA por mês</li>
+            <li><strong>Fitness:</strong> 10 alunos ativos + 5 modelos de treino e 5 de refeição</li>
+          </ul>
+        </div>
+
+        <div class="pricing-grid">
+          <article class="price-card finances">
+            <div class="price-head">
+              <span class="price-tag">Finanças</span>
+            </div>
+            <p class="price-trial">Teste grátis por 3 dias</p>
+            <div class="price-value"><strong>R$ 20</strong><span>/mês</span></div>
+            <p class="price-cycles">ou R$ 57/trimestre (-5%) · R$ 216/ano (-10%)</p>
+            <ul class="price-list">
+              <li>Contas financeiras ilimitadas</li>
+              <li>Cartões ilimitados por conta</li>
+              <li>Convites de membros</li>
+              <li>Transferências entre contas e importação de extrato</li>
+            </ul>
+            <a class="btn btn-ghost btn-sm price-cta" href="/app/finances/">Conhecer Finanças</a>
+          </article>
+
+          <article class="price-card budgets">
+            <div class="price-head">
+              <span class="price-tag">Orçamentos</span>
+              <span class="price-badge">Combo</span>
+            </div>
+            <p class="price-trial">Teste grátis por 3 dias</p>
+            <div class="price-value"><strong>R$ 30</strong><span>/mês</span></div>
+            <p class="price-cycles">ou R$ 85,50/trimestre (-5%) · R$ 324/ano (-10%)</p>
+            <ul class="price-list">
+              <li>Tudo do plano gratuito de Orçamentos</li>
+              <li>Finanças pago incluso</li>
+              <li>Integração automática com o Finanças (conta PJ + categoria)</li>
+              <li>Cada pagamento recebido vira receita no Finanças</li>
+            </ul>
+            <a class="btn btn-ghost btn-sm price-cta" href="/app/budgets/">Conhecer Orçamentos</a>
+          </article>
+
+          <article class="price-card fitness">
+            <div class="price-head">
+              <span class="price-tag">Fitness</span>
+            </div>
+            <p class="price-trial">Teste grátis por 3 dias</p>
+            <div class="price-value"><strong>R$ 50</strong><span>/mês</span></div>
+            <p class="price-cycles">ou R$ 142,50/trimestre (-5%) · R$ 540/ano (-10%)</p>
+            <ul class="price-list">
+              <li>Alunos ativos ilimitados</li>
+              <li>Modelos de treino ilimitados</li>
+              <li>Modelos de refeição ilimitados</li>
+              <li>Biblioteca em cópia para aplicar aos alunos</li>
+            </ul>
+            <a class="btn btn-ghost btn-sm price-cta" href="/app/fitness/">Conhecer Fitness</a>
+          </article>
+
+          <article class="price-card all">
+            <div class="price-head">
+              <span class="price-tag">Tudo</span>
+              <span class="price-badge">Melhor valor</span>
+            </div>
+            <p class="price-trial">Teste grátis por 3 dias</p>
+            <div class="price-value"><strong>R$ 60</strong><span>/mês</span></div>
+            <p class="price-cycles">ou R$ 171/trimestre (-5%) · R$ 648/ano (-10%)</p>
+            <ul class="price-list">
+              <li>Finanças pago completo</li>
+              <li>Orçamentos pago + integração com Finanças</li>
+              <li>Fitness completo (alunos e biblioteca ilimitados)</li>
+              <li>Inclui os três apps; Estudos é avulso à parte</li>
+            </ul>
+            <a class="btn btn-primary btn-sm price-cta" href="/app/finances/">Assinar o Tudo</a>
+          </article>
+        </div>
+
+        <div class="pricing-note">
+          <p>Assinatura gerenciada pelo Stripe (Checkout e Billing Portal), com cancelamento a qualquer momento: seus dados continuam salvos e você volta ao plano gratuito. No app Android, o status do plano é exibido com direcionamento para o site.</p>
+          <p><strong>Estudos:</strong> não tem assinatura — 1 revisão ABNT e 1 simulado com IA por mês grátis; cada uso extra custa R$ 5 em crédito avulso, sem expiração e debitado só quando a ação tem sucesso.</p>
+        </div>
+      </div>
+    </section>
+
     <section id="como-funciona" aria-labelledby="como-titulo">
       <div class="wrap">
         <div class="section-head">
@@ -548,7 +721,7 @@
           <div class="step">
             <span class="num" aria-hidden="true">3</span>
             <h3>Ative recursos avançados</h3>
-            <p>Os produtos têm plano gratuito para começar; personalizações e integrações são ativadas sob demanda.</p>
+            <p>Assine o plano do produto quando precisar de mais limites ou recursos, com teste grátis de 3 dias e cancelamento a qualquer momento.</p>
           </div>
         </div>
       </div>
@@ -557,10 +730,13 @@
     <div class="wrap" style="padding-bottom: clamp(44px, 7vw, 76px)">
       <div class="cta-band">
         <div>
-          <h2>Precisa de um plano ou integração específica?</h2>
-          <p>Conte o que o seu negócio precisa — personalização de documentos, integrações e outros recursos são combinados direto com a gente.</p>
+          <h2>Pronto para começar?</h2>
+          <p>Crie sua conta gratuitamente, conheça os planos de cada produto e assine com segurança quando fizer sentido.</p>
         </div>
-        <a class="btn btn-primary" href="mailto:edu.slhenrique@gmail.com?subject=Quero%20falar%20sobre%20planos%20e%20integra%C3%A7%C3%B5es%20da%20EHS">Falar com a gente</a>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="#planos">Ver planos</a>
+          <a class="btn btn-ghost" href="mailto:edu.slhenrique@gmail.com?subject=Quero%20falar%20sobre%20os%20planos%20da%20EHS">Falar com a gente</a>
+        </div>
       </div>
     </div>
   </main>
@@ -569,6 +745,7 @@
     <div class="wrap foot">
       <span>EHS Solutions · © <span id="year">2026</span></span>
       <span class="foot-links">
+        <a href="#planos">Planos</a>
         <a href="/app/privacidade/">Privacidade</a>
         <a href="mailto:edu.slhenrique@gmail.com">edu.slhenrique@gmail.com</a>
         <a href="/app/admin/">Equipe</a>
