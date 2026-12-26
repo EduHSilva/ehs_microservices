@@ -12,6 +12,7 @@ import com.silva.edu.finances.infra.config.UserContext;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
 import com.silva.edu.finances.infra.integration.AccountInviteNotifier;
 import com.silva.edu.finances.infra.integration.UsersServiceClient;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.FinanceAccountMemberRepository;
 import com.silva.edu.finances.repositories.FinanceAccountRepository;
 import com.silva.edu.finances.services.FinanceAccountService;
@@ -33,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -56,6 +58,9 @@ class AccountMemberServiceImplTest {
     @Mock
     private AccountInviteNotifier notifier;
 
+    @Mock
+    private FinancesPlanGate planGate;
+
     private AccountMemberServiceImpl service;
 
     private final UUID userId = UUID.randomUUID();
@@ -63,7 +68,7 @@ class AccountMemberServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new AccountMemberServiceImpl(accounts, accountRepository, members, users, notifier, 24);
+        service = new AccountMemberServiceImpl(accounts, accountRepository, members, users, notifier, planGate, 24);
     }
 
     @AfterEach
@@ -118,11 +123,23 @@ class AccountMemberServiceImplTest {
     }
 
     @Test
-    void listHidesTokensFromNonOwnerAndToleratesMissingOwnerProfile() {
+    void listRejectsNonOwnerEvenWhenActiveMember() {
         UUID owner = UUID.randomUUID();
         UserContext.setUser(userId);
         when(accounts.requireAccount(accountId)).thenReturn(account(owner, "Casa"));
-        when(users.findById(owner)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.list(accountId))
+                .isInstanceOf(CustomExceptions.ForbiddenException.class)
+                .hasMessage("Only the account owner can manage members");
+
+        verifyNoInteractions(members, users, notifier, planGate);
+    }
+
+    @Test
+    void listToleratesMissingOwnerProfileForOwner() {
+        UserContext.setUser(userId);
+        when(accounts.requireAccount(accountId)).thenReturn(account(userId, "Casa"));
+        when(users.findById(userId)).thenReturn(Optional.empty());
         FinanceAccountMember pending = member(UUID.randomUUID(), "pendente@example.com", AccountMemberStatus.PENDING);
         pending.setToken("pending-token");
         when(members.findAllByAccountIdAndStatusInOrderByCreatedAtAsc(accountId,
@@ -132,7 +149,24 @@ class AccountMemberServiceImplTest {
 
         assertThat(response.ownerName()).isNull();
         assertThat(response.ownerEmail()).isNull();
-        assertThat(response.members().get(0).token()).isNull();
+        assertThat(response.members().get(0).token()).isEqualTo("pending-token");
+    }
+
+    @Test
+    void inviteChecksOwnerPlanAndPropagatesPlanLimitExceeded() {
+        UUID owner = UUID.randomUUID();
+        UserContext.setUser(owner);
+        when(accounts.requireAccount(accountId)).thenReturn(account(owner, "Casa"));
+        doThrow(new CustomExceptions.PlanLimitExceededException(
+                FinancesPlanGate.FEATURE_MEMBER_INVITES, 0, null, "blocked"))
+                .when(planGate).requireMemberInvite(owner);
+
+        assertThatThrownBy(() -> service.invite(accountId, new InviteAccountMemberRequest("novo@example.com")))
+                .isInstanceOf(CustomExceptions.PlanLimitExceededException.class)
+                .hasMessage("blocked");
+
+        verify(planGate).requireMemberInvite(owner);
+        verifyNoInteractions(members, users, notifier);
     }
 
     @Test
@@ -275,7 +309,7 @@ class AccountMemberServiceImplTest {
 
     @Test
     void inviteUsesDefaultTtlWhenConfiguredValueIsNotPositive() {
-        service = new AccountMemberServiceImpl(accounts, accountRepository, members, users, notifier, 0);
+        service = new AccountMemberServiceImpl(accounts, accountRepository, members, users, notifier, planGate, 0);
         UserContext.setUser(userId);
         when(accounts.requireAccount(accountId)).thenReturn(account(userId, "Casa"));
         when(users.findByEmail("novo@example.com")).thenReturn(Optional.empty());
@@ -338,6 +372,26 @@ class AccountMemberServiceImplTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Only pending invitations can be resent");
 
+        verify(members, never()).save(any());
+        verifyNoInteractions(notifier);
+    }
+
+    @Test
+    void resendChecksOwnerPlanAndPropagatesPlanLimitExceeded() {
+        UUID memberId = UUID.randomUUID();
+        UserContext.setUser(userId);
+        when(accounts.requireAccount(accountId)).thenReturn(account(userId, "Casa"));
+        FinanceAccountMember pending = member(memberId, "ana@example.com", AccountMemberStatus.PENDING);
+        when(members.findByIdAndAccountId(memberId, accountId)).thenReturn(Optional.of(pending));
+        doThrow(new CustomExceptions.PlanLimitExceededException(
+                FinancesPlanGate.FEATURE_MEMBER_INVITES, 0, null, "blocked"))
+                .when(planGate).requireMemberInvite(userId);
+
+        assertThatThrownBy(() -> service.resend(accountId, memberId))
+                .isInstanceOf(CustomExceptions.PlanLimitExceededException.class)
+                .hasMessage("blocked");
+
+        verify(planGate).requireMemberInvite(userId);
         verify(members, never()).save(any());
         verifyNoInteractions(notifier);
     }

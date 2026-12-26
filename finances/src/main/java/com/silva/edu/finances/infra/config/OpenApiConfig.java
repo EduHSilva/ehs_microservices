@@ -13,7 +13,9 @@ import org.springframework.context.annotation.Configuration;
                 title = "Finances API",
                 version = "v1",
                 description = "API responsible for accounts, shares, transactions, imports, "
-                        + "recurrences, cards, goals and cashflow projections"
+                        + "recurrences, cards, goals and cashflow projections. Ações sujeitas ao "
+                        + "plano (contas, cartões, convites de membros, transferências e importação "
+                        + "de extrato) podem responder HTTP 402 PLAN_LIMIT_EXCEEDED."
         ),
         security = @SecurityRequirement(name = "bearerAuth")
 )

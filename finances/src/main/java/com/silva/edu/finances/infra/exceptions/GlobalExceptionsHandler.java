@@ -1,6 +1,7 @@
 package com.silva.edu.finances.infra.exceptions;
 
 import com.edu.silva.common.DefaultResponse;
+import com.silva.edu.finances.domain.dtos.response.PlanLimitExceededResponse;
 import lombok.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +37,14 @@ public class GlobalExceptionsHandler {
     @ExceptionHandler(CustomExceptions.ConflictException.class)
     public ResponseEntity<@NonNull DefaultResponse<Void>> handleConflict(CustomExceptions.ConflictException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new DefaultResponse<Void>(ex.getMessage()));
+    }
+
+    @ExceptionHandler(CustomExceptions.PlanLimitExceededException.class)
+    public ResponseEntity<@NonNull PlanLimitExceededResponse> handlePlanLimitExceeded(
+            CustomExceptions.PlanLimitExceededException ex) {
+        return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED)
+                .body(new PlanLimitExceededResponse(PlanLimitExceededResponse.CODE, ex.getFeature(),
+                        ex.getLimit(), ex.getCurrent(), ex.getMessage()));
     }
 
     @ExceptionHandler(ResponseStatusException.class)

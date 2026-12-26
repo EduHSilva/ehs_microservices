@@ -24,4 +24,33 @@ public class CustomExceptions {
             super(message);
         }
     }
+    /**
+     * Bloqueio de recurso/limite do plano (HTTP 402 PLAN_LIMIT_EXCEEDED). Para
+     * features booleanas, {@code limit=0} e {@code current=null}.
+     */
+    public static class PlanLimitExceededException extends RuntimeException {
+        private final String feature;
+        private final Integer limit;
+        private final Long current;
+
+        public PlanLimitExceededException(String feature, Integer limit, Long current, String message) {
+            super(message);
+            this.feature = feature;
+            this.limit = limit;
+            this.current = current;
+        }
+
+        public String getFeature() {
+            return feature;
+        }
+
+        public Integer getLimit() {
+            return limit;
+        }
+
+        public Long getCurrent() {
+            return current;
+        }
+    }
+
 }

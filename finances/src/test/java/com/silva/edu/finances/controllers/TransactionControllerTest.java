@@ -358,4 +358,41 @@ class TransactionControllerTest {
                 }
                 """;
     }
+
+    @Test
+    void returns402PlanLimitExceededOnImportPreview() {
+        when(importService.preview(any(StatementImportRequest.class)))
+                .thenThrow(new CustomExceptions.PlanLimitExceededException(
+                        "statementImport", 0, null, "Importação disponível apenas no plano pago."));
+
+        client.post().uri("/transactions/import/preview")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(importBody())
+                .exchange()
+                .expectStatus().isEqualTo(org.springframework.http.HttpStatus.PAYMENT_REQUIRED)
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("PLAN_LIMIT_EXCEEDED")
+                .jsonPath("$.feature").isEqualTo("statementImport")
+                .jsonPath("$.limit").isEqualTo(0)
+                .jsonPath("$.current").isEmpty()
+                .jsonPath("$.message").isEqualTo("Importação disponível apenas no plano pago.");
+    }
+
+    @Test
+    void returns402PlanLimitExceededOnImportConfirm() {
+        when(importService.confirm(any(StatementImportRequest.class)))
+                .thenThrow(new CustomExceptions.PlanLimitExceededException(
+                        "statementImport", 0, null, "Importação disponível apenas no plano pago."));
+
+        client.post().uri("/transactions/import/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(importBody())
+                .exchange()
+                .expectStatus().isEqualTo(org.springframework.http.HttpStatus.PAYMENT_REQUIRED)
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("PLAN_LIMIT_EXCEEDED")
+                .jsonPath("$.feature").isEqualTo("statementImport")
+                .jsonPath("$.limit").isEqualTo(0)
+                .jsonPath("$.current").isEmpty();
+    }
 }

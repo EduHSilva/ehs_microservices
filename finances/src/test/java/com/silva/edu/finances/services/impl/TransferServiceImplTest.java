@@ -8,6 +8,7 @@ import com.silva.edu.finances.domain.entities.Transaction;
 import com.silva.edu.finances.domain.enums.TransactionEntryType;
 import com.silva.edu.finances.domain.enums.TransactionStatus;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.TransactionRepository;
 import com.silva.edu.finances.services.FinanceAccountService;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +43,9 @@ class TransferServiceImplTest {
     @Mock
     private FinanceAccountService accounts;
 
+    @Mock
+    private FinancesPlanGate planGate;
+
     private TransferServiceImpl service;
 
     private final UUID ownerA = UUID.randomUUID();
@@ -50,7 +54,7 @@ class TransferServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new TransferServiceImpl(transactions, accounts);
+        service = new TransferServiceImpl(transactions, accounts, planGate);
     }
 
     private FinanceAccount account(String id, String name, String currency, UUID owner) {
@@ -88,6 +92,25 @@ class TransferServiceImplTest {
             if (leg.getId() == null) leg.setId(UUID.randomUUID());
             return leg;
         });
+    }
+
+    @Test
+    void createChecksPlanOfOriginAccountOwnerAndBlocksBeforeSavingLegs() {
+        FinanceAccount from = account(" A ", "Origem", "BRL", ownerA);
+        FinanceAccount to = account(" B ", "Destino", "BRL", ownerB);
+        when(accounts.requireAccount("A")).thenReturn(from);
+        when(accounts.requireAccount("B")).thenReturn(to);
+        doThrow(new CustomExceptions.PlanLimitExceededException(
+                FinancesPlanGate.FEATURE_TRANSFERS, 0, null, "blocked"))
+                .when(planGate).requireTransfer(ownerA);
+
+        assertThatThrownBy(() -> service.create(request(" A ", " B ", BigDecimal.TEN, date, null)))
+                .isInstanceOf(CustomExceptions.PlanLimitExceededException.class)
+                .hasMessage("blocked");
+
+        verify(planGate).requireTransfer(ownerA);
+        verify(planGate, never()).requireTransfer(ownerB);
+        verify(transactions, never()).save(any());
     }
 
     @Test
@@ -321,6 +344,7 @@ class TransferServiceImplTest {
 
         verify(accounts).requireAccess("A");
         verify(accounts).requireAccess("B");
+        verifyNoInteractions(planGate);
         verify(transactions).save(out);
         verify(transactions).save(in);
         assertThat(out.getValue()).isEqualByComparingTo(BigDecimal.valueOf(300));

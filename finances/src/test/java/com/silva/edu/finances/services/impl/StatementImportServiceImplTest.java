@@ -13,6 +13,7 @@ import com.silva.edu.finances.domain.entities.TransactionImportAudit;
 import com.silva.edu.finances.domain.enums.TransactionEntryType;
 import com.silva.edu.finances.domain.enums.TransactionStatus;
 import com.silva.edu.finances.infra.exceptions.CustomExceptions;
+import com.silva.edu.finances.infra.plan.FinancesPlanGate;
 import com.silva.edu.finances.repositories.TransactionImportAuditRepository;
 import com.silva.edu.finances.repositories.TransactionRepository;
 import com.silva.edu.finances.services.CategoryService;
@@ -38,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -51,7 +53,48 @@ class StatementImportServiceImplTest {
     @Mock private CategoryService categories;
     @Mock private FinanceAccountService accountService;
     @Mock private TransactionImportAuditRepository auditRepository;
+    @Mock private FinancesPlanGate planGate;
     @InjectMocks private StatementImportServiceImpl service;
+
+    @Test
+    void previewChecksAccountOwnerPlanAndBlocksWithoutReadingTransactions() {
+        String accountId = "ACC-1";
+        UUID owner = UUID.randomUUID();
+        when(accountService.ownerOf(accountId)).thenReturn(owner);
+        doThrow(new CustomExceptions.PlanLimitExceededException(
+                FinancesPlanGate.FEATURE_STATEMENT_IMPORT, 0, null, "blocked"))
+                .when(planGate).requireStatementImport(owner);
+        StatementImportRequest request = new StatementImportRequest(accountId, "bank",
+                List.of(new StatementImportLineRequest("Padaria", BigDecimal.TEN, false,
+                        LocalDate.of(2026, 11, 1), null, null)));
+
+        assertThatThrownBy(() -> service.preview(request))
+                .isInstanceOf(CustomExceptions.PlanLimitExceededException.class)
+                .hasMessage("blocked");
+
+        verify(planGate).requireStatementImport(owner);
+        verifyNoInteractions(transactions, auditRepository);
+    }
+
+    @Test
+    void confirmChecksAccountOwnerPlanAndBlocksWithoutSavingOrAuditing() {
+        String accountId = "ACC-1";
+        UUID owner = UUID.randomUUID();
+        when(accountService.ownerOf(accountId)).thenReturn(owner);
+        doThrow(new CustomExceptions.PlanLimitExceededException(
+                FinancesPlanGate.FEATURE_STATEMENT_IMPORT, 0, null, "blocked"))
+                .when(planGate).requireStatementImport(owner);
+        StatementImportRequest request = new StatementImportRequest(accountId, "bank",
+                List.of(new StatementImportLineRequest("Padaria", BigDecimal.TEN, false,
+                        LocalDate.of(2026, 11, 1), null, null)));
+
+        assertThatThrownBy(() -> service.confirm(request))
+                .isInstanceOf(CustomExceptions.PlanLimitExceededException.class)
+                .hasMessage("blocked");
+
+        verify(planGate).requireStatementImport(owner);
+        verifyNoInteractions(transactions, auditRepository);
+    }
 
     @Test
     void shouldRejectCategoryWithDirectionDifferentFromImportLine() {
@@ -248,6 +291,7 @@ class StatementImportServiceImplTest {
 
         assertThat(result).isNull();
         verify(accountService).requireAccess("ACC-1");
+        verifyNoInteractions(planGate);
         verify(transactions).delete(transaction);
         verify(transactions, never()).save(any(Transaction.class));
         ArgumentCaptor<TransactionImportAudit> auditCaptor = ArgumentCaptor.forClass(TransactionImportAudit.class);
