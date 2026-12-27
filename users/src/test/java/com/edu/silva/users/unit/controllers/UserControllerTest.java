@@ -51,7 +51,7 @@ class UserControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Find all users successfully")
+                .jsonPath("$.message").isEqualTo("Usuários listados com sucesso")
                 .jsonPath("$.data.items").isArray();
     }
 
@@ -77,7 +77,7 @@ class UserControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("User statistics successfully retrieved")
+                .jsonPath("$.message").isEqualTo("Estatísticas de usuários obtidas com sucesso")
                 .jsonPath("$.data.totalUsers").isEqualTo(1);
     }
 
@@ -92,7 +92,7 @@ class UserControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("User find successfully")
+                .jsonPath("$.message").isEqualTo("Usuário encontrado com sucesso")
                 .jsonPath("$.data").isNotEmpty();
     }
 
@@ -108,7 +108,7 @@ class UserControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("User successfully updated")
+                .jsonPath("$.message").isEqualTo("Usuário atualizado com sucesso")
                 .jsonPath("$.data").isNotEmpty();
     }
 
@@ -121,7 +121,7 @@ class UserControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("User successfully deleted")
+                .jsonPath("$.message").isEqualTo("Usuário excluído com sucesso")
                 .jsonPath("$.data").isEmpty();
     }
 

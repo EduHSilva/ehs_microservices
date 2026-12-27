@@ -30,6 +30,12 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     boolean existsByCpf(String cpf);
 
     /**
+     * Busca o usuário pelo CPF (somente dígitos) entre contas não DELETED.
+     * {@code @SQLRestriction} garante que o CPF de uma conta excluída não autentique.
+     */
+    Optional<User> findByCpf(String cpf);
+
+    /**
      * Busca o dono do vínculo Google pelo claim {@code sub}, ignorando o soft delete
      * para que contas DELETED continuem bloqueadas e o índice único seja respeitado.
      */

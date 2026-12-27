@@ -50,7 +50,7 @@ public class InternalUserController {
             @RequestHeader(INTERNAL_TOKEN_HEADER) String token) {
         requireInternalToken(token);
         return ResponseEntity.ok(new DefaultResponse<>(
-                "Profiles successfully retrieved", service.findInternalProfiles(ids)));
+                "Perfis obtidos com sucesso", service.findInternalProfiles(ids)));
     }
 
     @GetMapping("/profiles/by-role")
@@ -59,7 +59,7 @@ public class InternalUserController {
             @RequestHeader(INTERNAL_TOKEN_HEADER) String token) {
         requireInternalToken(token);
         return ResponseEntity.ok(new DefaultResponse<>(
-                "Profiles successfully retrieved", service.findInternalProfilesByRole(role)));
+                "Perfis obtidos com sucesso", service.findInternalProfilesByRole(role)));
     }
 
     @GetMapping("/sessions/{id}")
@@ -68,7 +68,7 @@ public class InternalUserController {
             @RequestHeader(INTERNAL_TOKEN_HEADER) String token) {
         requireInternalToken(token);
         return service.findInternalSession(id)
-                .map(session -> ResponseEntity.ok(new DefaultResponse<>("Session successfully retrieved", session)))
+                .map(session -> ResponseEntity.ok(new DefaultResponse<>("Sessão obtida com sucesso", session)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
@@ -78,7 +78,7 @@ public class InternalUserController {
             @RequestHeader(INTERNAL_TOKEN_HEADER) String token) {
         requireInternalToken(token);
         return service.findInternalProfileByEmail(email)
-                .map(profile -> ResponseEntity.ok(new DefaultResponse<>("Profile successfully retrieved", profile)))
+                .map(profile -> ResponseEntity.ok(new DefaultResponse<>("Perfil obtido com sucesso", profile)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
@@ -87,7 +87,7 @@ public class InternalUserController {
                 || !MessageDigest.isEqual(
                         internalToken.getBytes(StandardCharsets.UTF_8),
                         token.getBytes(StandardCharsets.UTF_8))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid internal token");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Token interno inválido");
         }
     }
 }

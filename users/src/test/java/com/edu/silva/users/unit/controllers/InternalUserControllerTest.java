@@ -44,7 +44,7 @@ class InternalUserControllerTest {
 
         assertThatThrownBy(() -> controller.profiles(List.of(UUID.randomUUID()), " "))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("Invalid internal token");
+                .hasMessageContaining("Token interno inválido");
     }
 
     @Test

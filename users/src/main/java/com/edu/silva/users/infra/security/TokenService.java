@@ -47,7 +47,7 @@ public class TokenService {
                     .withClaim("ver", user.getTokenVersion())
                     .sign(algorithm);
         } catch (JWTCreationException e) {
-            throw new RuntimeException("Error creating JWT token", e);
+            throw new RuntimeException("Erro ao criar token JWT", e);
         }
     }
 
@@ -105,7 +105,7 @@ public class TokenService {
                     .withClaim("ver", user.getTokenVersion());
             return customizer.apply(builder).sign(Algorithm.HMAC256(secret));
         } catch (JWTCreationException e) {
-            throw new RuntimeException("Error creating JWT token", e);
+            throw new RuntimeException("Erro ao criar token JWT", e);
         }
     }
 

@@ -12,9 +12,12 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionsHandler {
@@ -71,6 +74,12 @@ public class GlobalExceptionsHandler {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new DefaultResponse<Void>(ex.getMessage()));
     }
 
+    @ExceptionHandler(CustomExceptions.GoogleLinkRequiredException.class)
+    public ResponseEntity<@NonNull DefaultResponse<Map<String, String>>> handleGoogleLinkRequired(CustomExceptions.GoogleLinkRequiredException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new DefaultResponse<>(ex.getMessage(), Map.of("code", CustomExceptions.GoogleLinkRequiredException.CODE)));
+    }
+
     @ExceptionHandler(CustomExceptions.BadRequestException.class)
     public ResponseEntity<@NonNull DefaultResponse<Void>> handleBadRequest(CustomExceptions.BadRequestException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new DefaultResponse<Void>(ex.getMessage()));
@@ -81,9 +90,10 @@ public class GlobalExceptionsHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new DefaultResponse<Void>(ex.getMessage()));
     }
 
-    @ExceptionHandler(BadCredentialsException.class)
-    public ResponseEntity<@NonNull DefaultResponse<Void>> handleBadCredential(BadCredentialsException ex) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new DefaultResponse<Void>(ex.getMessage()));
+    @ExceptionHandler({BadCredentialsException.class, UsernameNotFoundException.class})
+    public ResponseEntity<@NonNull DefaultResponse<Void>> handleBadCredential(RuntimeException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(new DefaultResponse<Void>("E-mail/CPF ou senha inválidos"));
     }
 
     @ExceptionHandler({DisabledException.class, LockedException.class})
@@ -95,7 +105,7 @@ public class GlobalExceptionsHandler {
     public ResponseEntity<@NonNull DefaultResponse<Void>> handleValidation(MethodArgumentNotValidException ex) {
         String message = ex.getBindingResult().getFieldErrors().stream()
                 .findFirst()
-                .map(error -> error.getField() + ": " + error.getDefaultMessage())
+                .map(error -> error.getDefaultMessage() != null ? error.getDefaultMessage() : "Dados inválidos")
                 .orElse("Dados inválidos");
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new DefaultResponse<Void>(message));
     }

@@ -15,7 +15,7 @@ public record LoginResponseDTO(
         String username,
         String email,
         Date lastLogin,
-        @Schema(description = "JWT session token (read-only)", accessMode = Schema.AccessMode.READ_ONLY)
+        @Schema(description = "Token JWT da sessão (somente leitura)", accessMode = Schema.AccessMode.READ_ONLY)
         String token,
         List<String> roles,
         List<String> apps,

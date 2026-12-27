@@ -11,8 +11,8 @@ import jakarta.validation.constraints.NotNull;
  * A {@code role} é opcional quando a aplicação tem exatamente uma role.
  */
 public record AppAccessRequestDTO(
-        @NotBlank @Email String email,
-        @NotNull AppScope app,
+        @NotBlank(message = "Informe o e-mail") @Email(message = "Informe um e-mail válido") String email,
+        @NotNull(message = "Informe a aplicação") AppScope app,
         UserRole role
 ) {
 }

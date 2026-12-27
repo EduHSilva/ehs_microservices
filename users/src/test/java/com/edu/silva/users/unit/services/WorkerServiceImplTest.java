@@ -256,7 +256,7 @@ class WorkerServiceImplTest {
 
         assertThatThrownBy(() -> service.findById(userId, workerId))
                 .isInstanceOf(CustomExceptions.EntityNotFoundException.class)
-                .hasMessage("Worker não encontrado: " + workerId);
+                .hasMessage("Profissional não encontrado: " + workerId);
     }
 
     @Test
@@ -265,7 +265,7 @@ class WorkerServiceImplTest {
 
         assertThatThrownBy(() -> service.findById(otherUserId, workerId))
                 .isInstanceOf(CustomExceptions.EntityNotFoundException.class)
-                .hasMessage("Worker não encontrado: " + workerId);
+                .hasMessage("Profissional não encontrado: " + workerId);
     }
 
     @Test
@@ -325,7 +325,7 @@ class WorkerServiceImplTest {
 
         assertThatThrownBy(() -> service.update(userId, workerId, request))
                 .isInstanceOf(CustomExceptions.EntityNotFoundException.class)
-                .hasMessage("Worker não encontrado: " + workerId);
+                .hasMessage("Profissional não encontrado: " + workerId);
 
         verify(repository, never()).existsByCpfAndUserIdAndIdNot(any(), any(), any());
         verify(repository, never()).save(any(Worker.class));
@@ -339,7 +339,7 @@ class WorkerServiceImplTest {
 
         assertThatThrownBy(() -> service.update(otherUserId, workerId, request))
                 .isInstanceOf(CustomExceptions.EntityNotFoundException.class)
-                .hasMessage("Worker não encontrado: " + workerId);
+                .hasMessage("Profissional não encontrado: " + workerId);
 
         verify(repository, never()).save(any(Worker.class));
     }

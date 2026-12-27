@@ -91,7 +91,7 @@ class WorkerControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Find all workers successfully")
+                .jsonPath("$.message").isEqualTo("Profissionais listados com sucesso")
                 .jsonPath("$.data.total").isEqualTo(1)
                 .jsonPath("$.data.items[0].name").isEqualTo("João")
                 .jsonPath("$.data.items[0].cpf").isEqualTo("52998224725")
@@ -146,7 +146,7 @@ class WorkerControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Worker successfully saved")
+                .jsonPath("$.message").isEqualTo("Profissional salvo com sucesso")
                 .jsonPath("$.data.id").isEqualTo(id.toString())
                 .jsonPath("$.links.self").isEqualTo("/workers/" + id);
 
@@ -170,7 +170,7 @@ class WorkerControllerTest {
                 .expectStatus().isBadRequest()
                 .expectBody()
                 .jsonPath("$.message").value(String.class, message ->
-                        assertThat(message).contains("email"));
+                        assertThat(message).contains("e-mail"));
 
         verify(service, never()).save(any(), any());
     }
@@ -234,7 +234,7 @@ class WorkerControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Worker successfully retrieved")
+                .jsonPath("$.message").isEqualTo("Profissional encontrado com sucesso")
                 .jsonPath("$.data.id").isEqualTo(id.toString())
                 .jsonPath("$.data.type").isEqualTo("FUNCIONARIO")
                 .jsonPath("$.data.userId").doesNotExist()
@@ -254,7 +254,7 @@ class WorkerControllerTest {
                 .exchange()
                 .expectStatus().isNotFound()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Worker não encontrado: " + id);
+                .jsonPath("$.message").isEqualTo("Profissional não encontrado: " + id);
 
         verify(service).findById(userId, id);
     }
@@ -268,7 +268,7 @@ class WorkerControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Worker successfully deleted");
+                .jsonPath("$.message").isEqualTo("Profissional excluído com sucesso");
 
         verify(service).delete(userId, id);
     }
@@ -286,7 +286,7 @@ class WorkerControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Worker successfully updated")
+                .jsonPath("$.message").isEqualTo("Profissional atualizado com sucesso")
                 .jsonPath("$.data.type").isEqualTo("TERCEIRO")
                 .jsonPath("$.links.edit").isEqualTo("/workers/" + id);
 
@@ -307,7 +307,7 @@ class WorkerControllerTest {
                 .exchange()
                 .expectStatus().isNotFound()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Worker não encontrado: " + id);
+                .jsonPath("$.message").isEqualTo("Profissional não encontrado: " + id);
     }
 
     @Test
