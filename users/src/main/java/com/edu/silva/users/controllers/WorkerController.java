@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
-@Tag(name = "Workers", description = "Employees, helpers and third-party professionals")
+@Tag(name = "Workers", description = "Funcionários, ajudantes e profissionais terceiros")
 @RestController
 @SecurityRequirement(name = "bearerAuth")
 public class WorkerController {
@@ -32,7 +32,7 @@ public class WorkerController {
         this.service = workerService;
     }
 
-    @Operation(summary = "List professionals", description = "Paginated search with optional name and type filters.")
+    @Operation(summary = "Lista profissionais", description = "Busca paginada com filtros opcionais de nome e tipo.")
     @GetMapping("/workers")
     public ResponseEntity<@NonNull DefaultResponse<PageResponse<WorkerResponseDTO>>> getAll(
             @AuthenticationPrincipal User principal,
@@ -44,11 +44,11 @@ public class WorkerController {
         Page<@NonNull WorkerResponseDTO> workers = service.findAll(principal.getId(), page, size, name, type);
 
         return ResponseEntity.ok(
-                DefaultResponse.paged("Find all workers successfully", workers, BASE_URL)
+                DefaultResponse.paged("Profissionais listados com sucesso", workers, BASE_URL)
         );
     }
 
-    @Operation(summary = "Create professional", description = "Registers an employee, helper or third party for the authenticated user.")
+    @Operation(summary = "Cria profissional", description = "Cadastra um funcionário, ajudante ou terceiro para o usuário autenticado.")
     @PostMapping("/workers")
     public ResponseEntity<@NonNull DefaultResponse<WorkerResponseDTO>> add(
             @AuthenticationPrincipal User principal,
@@ -57,11 +57,11 @@ public class WorkerController {
         WorkerResponseDTO worker = service.save(principal.getId(), dto);
 
         return ResponseEntity.ok(
-                new DefaultResponse<>("Worker successfully saved", worker, BASE_URL, worker.getId())
+                new DefaultResponse<>("Profissional salvo com sucesso", worker, BASE_URL, worker.getId())
         );
     }
 
-    @Operation(summary = "Get professional by id")
+    @Operation(summary = "Obtém profissional por id")
     @GetMapping("/workers/{id}")
     public ResponseEntity<@NonNull DefaultResponse<WorkerResponseDTO>> get(
             @AuthenticationPrincipal User principal,
@@ -69,11 +69,11 @@ public class WorkerController {
     ) {
         WorkerResponseDTO dto = service.findById(principal.getId(), id);
         return ResponseEntity.ok(
-                new DefaultResponse<>("Worker successfully retrieved", dto, BASE_URL, id)
+                new DefaultResponse<>("Profissional encontrado com sucesso", dto, BASE_URL, id)
         );
     }
 
-    @Operation(summary = "Delete professional")
+    @Operation(summary = "Exclui profissional")
     @DeleteMapping("/workers/{id}")
     public ResponseEntity<@NonNull DefaultResponse<Void>> delete(
             @AuthenticationPrincipal User principal,
@@ -81,11 +81,11 @@ public class WorkerController {
     ) {
         service.delete(principal.getId(), id);
         return ResponseEntity.ok(
-                new DefaultResponse<Void>("Worker successfully deleted")
+                new DefaultResponse<Void>("Profissional excluído com sucesso")
         );
     }
 
-    @Operation(summary = "Update professional")
+    @Operation(summary = "Atualiza profissional")
     @PutMapping("/workers/{id}")
     public ResponseEntity<@NonNull DefaultResponse<WorkerResponseDTO>> update(
             @AuthenticationPrincipal User principal,
@@ -93,7 +93,7 @@ public class WorkerController {
             @RequestBody @Valid UpdateWorkerRequestDTO dto
     ) {
         return ResponseEntity.ok(
-                new DefaultResponse<>("Worker successfully updated", service.update(principal.getId(), id, dto), BASE_URL, id)
+                new DefaultResponse<>("Profissional atualizado com sucesso", service.update(principal.getId(), id, dto), BASE_URL, id)
         );
     }
 }

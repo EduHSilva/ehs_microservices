@@ -1,5 +1,6 @@
 package com.edu.silva.users.services.impl;
 
+import com.edu.silva.users.infra.validation.CpfValidator;
 import com.edu.silva.users.repositories.UserRepository;
 import com.edu.silva.users.services.AuthService;
 import org.jspecify.annotations.NonNull;
@@ -17,12 +18,22 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public UserDetails loadUserByUsername(@NonNull String username) throws UsernameNotFoundException {
-        UserDetails user = userRepository.findByEmail(username);
+        String identifier = username == null ? "" : username.trim();
 
-        if (user == null) {
-            throw new UsernameNotFoundException("User not found with email: " + username);
+        if (identifier.contains("@")) {
+            UserDetails user = userRepository.findByEmail(identifier);
+            if (user == null) {
+                throw new UsernameNotFoundException("Usuário não encontrado com o e-mail: " + identifier);
+            }
+            return user;
         }
 
-        return user;
+        String cpf = CpfValidator.normalize(identifier);
+        if (!CpfValidator.isValid(cpf)) {
+            throw new UsernameNotFoundException("Usuário não encontrado");
+        }
+        return userRepository.findByCpf(cpf)
+                .map(user -> (UserDetails) user)
+                .orElseThrow(() -> new UsernameNotFoundException("Usuário não encontrado"));
     }
 }

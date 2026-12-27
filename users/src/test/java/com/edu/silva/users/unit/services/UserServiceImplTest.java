@@ -37,6 +37,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.core.Authentication;
@@ -189,13 +190,31 @@ class UserServiceImplTest {
                 "edu@test.com", "Eduardo", "123", "529.982.247-25", UserRole.BUDGETS, null
         );
 
-        when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
         when(repository.existsByCpf("52998224725")).thenReturn(true);
 
         CustomExceptions.ConflictException ex = assertThrows(CustomExceptions.ConflictException.class,
                 () -> service.save(dto));
 
         assertEquals("CPF já cadastrado", ex.getMessage());
+        verify(repository, never()).findAnyByEmail(anyString());
+        verify(repository, never()).save(any());
+        verifyNoInteractions(producer);
+    }
+
+    @Test
+    void shouldRejectDuplicatedCpfBeforeExistingEmailGenericResponse() {
+        RegisterRequestDTO dto = new RegisterRequestDTO(
+                "edu@test.com", "Eduardo", "123", "529.982.247-25", UserRole.BUDGETS, null
+        );
+
+        // E-mail já existe, mas o CPF também: o 409 de CPF tem precedência.
+        when(repository.existsByCpf("52998224725")).thenReturn(true);
+
+        CustomExceptions.ConflictException ex = assertThrows(CustomExceptions.ConflictException.class,
+                () -> service.save(dto));
+
+        assertEquals("CPF já cadastrado", ex.getMessage());
+        verify(repository, never()).findAnyByEmail(anyString());
         verify(repository, never()).save(any());
         verifyNoInteractions(producer);
     }
@@ -258,7 +277,9 @@ class UserServiceImplTest {
                 "Eduardo", "edu@test.com", "123", "52998224725", UserRole.ADMIN, null, null
         );
 
-        assertThrows(CustomExceptions.InvalidRoleException.class, () -> service.save(dto));
+        CustomExceptions.InvalidRoleException ex = assertThrows(CustomExceptions.InvalidRoleException.class,
+                () -> service.save(dto));
+        assertEquals("Não é possível cadastrar usuário com a role ADMIN", ex.getMessage());
         verify(repository, never()).save(any());
     }
 
@@ -461,7 +482,9 @@ class UserServiceImplTest {
 
         when(repository.findById(id)).thenReturn(Optional.of(user));
 
-        assertThrows(CustomExceptions.InvalidStatusException.class, () -> service.confirm(id));
+        CustomExceptions.InvalidStatusException ex = assertThrows(CustomExceptions.InvalidStatusException.class,
+                () -> service.confirm(id));
+        assertEquals("Status inválido para confirmação do usuário", ex.getMessage());
     }
 
     @Test
@@ -1130,4 +1153,122 @@ class UserServiceImplTest {
         assertEquals("google@test.com", result.googleEmail());
     }
 
+
+    @Test
+    void shouldLoginWithCpfDigits() {
+        User user = new User("Edu", "edu@test.com", "encoded", List.of(UserRole.FINANCES));
+        user.setId(UUID.randomUUID());
+        user.setStatus(UserStatus.OK);
+        Authentication authentication = mock(Authentication.class);
+
+        when(authentication.getPrincipal()).thenReturn(user);
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(authentication);
+        when(tokenService.generateToken(user, AppScope.FINANCES)).thenReturn("jwt-token");
+        when(repository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Optional<LoginResponseDTO> result = service.login(
+                new AuthRequestDTO("52998224725", "123", null, AppScope.FINANCES, null));
+
+        ArgumentCaptor<UsernamePasswordAuthenticationToken> captor =
+                ArgumentCaptor.forClass(UsernamePasswordAuthenticationToken.class);
+        verify(authenticationManager).authenticate(captor.capture());
+        assertEquals("52998224725", captor.getValue().getName());
+        assertTrue(result.isPresent());
+        assertEquals("jwt-token", result.get().token());
+    }
+
+    @Test
+    void shouldLoginWithMaskedCpf() {
+        User user = new User("Edu", "edu@test.com", "encoded", List.of(UserRole.FINANCES));
+        user.setId(UUID.randomUUID());
+        user.setStatus(UserStatus.OK);
+        Authentication authentication = mock(Authentication.class);
+
+        when(authentication.getPrincipal()).thenReturn(user);
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(authentication);
+        when(tokenService.generateToken(user, AppScope.FINANCES)).thenReturn("jwt-token");
+        when(repository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Optional<LoginResponseDTO> result = service.login(
+                new AuthRequestDTO("529.982.247-25", "123", null, AppScope.FINANCES, null));
+
+        ArgumentCaptor<UsernamePasswordAuthenticationToken> captor =
+                ArgumentCaptor.forClass(UsernamePasswordAuthenticationToken.class);
+        verify(authenticationManager).authenticate(captor.capture());
+        assertEquals("52998224725", captor.getValue().getName());
+        assertTrue(result.isPresent());
+    }
+
+    @Test
+    void shouldRejectLoginWithInvalidCpfFormatAsBadCredentials() {
+        BadCredentialsException ex = assertThrows(BadCredentialsException.class,
+                () -> service.login(new AuthRequestDTO("123.456.789-00", "123", null, AppScope.FINANCES, null)));
+
+        assertEquals("E-mail/CPF ou senha inválidos", ex.getMessage());
+        verifyNoInteractions(authenticationManager);
+    }
+
+    @Test
+    void shouldRejectLoginWithoutEmailOrCpf() {
+        CustomExceptions.BadRequestException ex = assertThrows(CustomExceptions.BadRequestException.class,
+                () -> service.login(new AuthRequestDTO(" ", "123", null, AppScope.FINANCES, null)));
+
+        assertEquals("Informe e-mail ou CPF e senha", ex.getMessage());
+        verifyNoInteractions(authenticationManager);
+    }
+
+    @Test
+    void shouldRejectLoginWithoutPassword() {
+        CustomExceptions.BadRequestException ex = assertThrows(CustomExceptions.BadRequestException.class,
+                () -> service.login(new AuthRequestDTO("edu@test.com", " ", null, AppScope.FINANCES, null)));
+
+        assertEquals("Informe a senha", ex.getMessage());
+        verifyNoInteractions(authenticationManager);
+    }
+
+    @Test
+    void shouldSendAppAccessEmailWhenCpfLoginLacksRole() {
+        User user = new User("Edu", "edu@test.com", "encoded", List.of(UserRole.STUDY));
+        user.setId(UUID.randomUUID());
+        user.setStatus(UserStatus.OK);
+        Authentication authentication = mock(Authentication.class);
+
+        when(authentication.getPrincipal()).thenReturn(user);
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(authentication);
+        when(tokenService.generateAppAccessToken(user, AppScope.FINANCES, "FINANCES")).thenReturn("token");
+
+        Optional<LoginResponseDTO> result = service.login(
+                new AuthRequestDTO("529.982.247-25", "123", null, AppScope.FINANCES, UserRole.FINANCES));
+
+        assertTrue(result.isEmpty());
+        verify(producer).publishAppAccessEmail(user, "FINANCES", "FINANCES", "token");
+        verify(tokenService, never()).generateToken(any(User.class), any(AppScope.class));
+    }
+
+    @Test
+    void shouldRejectPasswordResetEqualToCurrent() {
+        UUID id = UUID.randomUUID();
+        String currentPassword = "senhaAtual1";
+        User user = new User("Edu", "edu@test.com", new BCryptPasswordEncoder().encode(currentPassword),
+                List.of(UserRole.BUDGETS));
+        user.setId(id);
+        user.setStatus(UserStatus.OK);
+
+        DecodedJWT jwt = mock(DecodedJWT.class);
+        when(tokenService.verifyActionToken("token", TokenService.PURPOSE_PASSWORD_RESET)).thenReturn(jwt);
+        when(jwt.getSubject()).thenReturn(id.toString());
+        when(tokenService.tokenVersion(jwt)).thenReturn(0);
+        when(repository.findById(id)).thenReturn(Optional.of(user));
+
+        CustomExceptions.InvalidPasswordException ex = assertThrows(CustomExceptions.InvalidPasswordException.class,
+                () -> service.resetPassword(new ResetPasswordRequestDTO("token", currentPassword)));
+
+        assertEquals("A nova senha deve ser diferente da atual", ex.getMessage());
+        assertEquals(0, user.getTokenVersion());
+        assertTrue(new BCryptPasswordEncoder().matches(currentPassword, user.getPassword()));
+        verify(repository, never()).save(any(User.class));
+    }
 }

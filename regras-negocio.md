@@ -27,8 +27,19 @@
     limpam a sessão e voltam ao login.
   - **403** = autenticado sem permissão (app/role/ADMIN) → os fronts apenas avisam
     "sem permissão", **sem** deslogar.
-- Senhas são BCrypt; reset por e-mail é token de uso único (30 min) e qualquer mudança
-  de `tokenVersion` invalida os tokens pendentes.
+- O login local aceita e-mail **ou CPF** no campo `email`, com ou sem máscara. Com `@`,
+  o identificador é normalizado (trim + lowercase) e buscado por e-mail; sem `@`, é
+  reduzido a dígitos e precisa ser um CPF válido (11 dígitos) de conta não `DELETED`,
+  autenticado com a mesma senha BCrypt e os mesmos fluxos de status/role/app do login
+  por e-mail. Identificador inválido/desconhecido, CPF de conta `DELETED` ou senha errada
+  → **401** `E-mail/CPF ou senha inválidos`. Sem `tokenGmail`, e-mail/CPF ausente ou em
+  branco → **400** `Informe e-mail ou CPF e senha`; senha ausente/em branco → **400**
+  `Informe a senha`. Contas `WAITING_CONFIRMATION`/`BLOCKED` continuam barradas com
+  **403** de conta indisponível.
+- Senhas são BCrypt; reset por e-mail é token de uso único (30 min), somente por e-mail
+  (não aceita CPF no fluxo de esquecimento) e qualquer mudança de `tokenVersion`
+  invalida os tokens pendentes. Em `POST /auth/password/reset`, a nova senha deve ser
+  diferente da atual (comparação BCrypt); igual → **400** `A nova senha deve ser diferente da atual`.
 - Validade da sessão: o JWT vale `API_SECURITY_TOKEN_TTL_HOURS` (padrão 168 h = 7 dias)
   e **`GET /auth/me` devolve um token renovado** (expiração deslizante). Os clientes
   devem persistir o token devolvido por `/auth/me`, de modo que quem usa o app com
@@ -42,23 +53,38 @@
   recebe um token novo na resposta (mesmo `aud` do token usado na chamada).
 - Cadastro (`POST /auth/register`) exige **CPF** para qualquer role: normalizado para 11
   dígitos e validado pelos dígitos verificadores; inválido → **400** `CPF inválido: informe 11 dígitos válidos`;
-  repetido entre contas não `DELETED` → **409** `CPF já cadastrado`. O CPF é único por
-  conta (índice único parcial `WHERE cpf IS NOT NULL AND status <> 'DELETED'`); contas
-  legadas/admin sem CPF continuam válidas para login. O CPF é exposto apenas no próprio
-  perfil (`/auth/me`, login) e em respostas ADMIN (`UserResponseDTO`/export), nunca em
-  rotas públicas ou perfis internos.
-- Login com Google exige `email_verified = true` e **somente contas já vinculadas**: o
-  vínculo é pelo `sub` do ID token (`google_sub`), não pelo e-mail; não há provisionamento
-  automático para e-mail desconhecido nem criação de conta no primeiro login. `sub` não
-  vinculado → **401** `Conta Google não vinculada. Entre com e-mail e senha e vincule o Google no seu perfil.`.
-  O `sub` pertence a no máximo uma conta e cada conta tem no máximo um Google vinculado;
-  o e-mail do Google não precisa ser igual ao e-mail da conta. Contas `BLOCKED`/`DELETED`
-  não logam nem são recriadas.
+  repetido entre contas não `DELETED` → **409** `CPF já cadastrado`. A ordem é: (1) formato
+  do CPF (**400**), (2) CPF duplicado (**409**, verificado **antes** da resposta genérica de
+  e-mail existente — se e-mail e CPF já existem, a resposta é **409** `CPF já cadastrado`),
+  (3) e-mail existente com CPF livre → **202** genérico, sem criar conta nem e-mail.
+  O CPF é único por conta (índice único parcial `WHERE cpf IS NOT NULL AND status <> 'DELETED'`);
+  contas legadas/admin sem CPF continuam válidas para login. O CPF é exposto apenas no
+  próprio perfil (`/auth/me`, login) e em respostas ADMIN (`UserResponseDTO`/export),
+  nunca em rotas públicas ou perfis internos.
+- Login com Google (`tokenGmail`) exige `email_verified = true` (senão **400** `Token do Google inválido`)
+  e não cria conta automaticamente. Se o `sub` já está vinculado, entra pelo login Google
+  normal (com `tokenGmail` + `password`, a senha é ignorada). Se o `sub` não está vinculado
+  e o e-mail Google verificado coincide com o de uma conta não `DELETED` com status `OK`,
+  a resposta é **409** com `DefaultResponse` cuja mensagem é
+  `Já existe uma conta com este e-mail. Confirme sua senha para vincular o Google e entrar.`
+  e `data = {"code": "GOOGLE_LINK_REQUIRED"}`. Sem conta correspondente (ou conta não `OK`)
+  → **401** `Conta Google não vinculada. Entre com e-mail e senha e vincule o Google no seu perfil.`.
+  Com `tokenGmail` + `password` não vazia e `sub` não vinculado, o usuário `OK` de mesmo
+  e-mail verificado precisa confirmar a senha BCrypt (errada → **400** `Senha incorreta. Tente novamente.`);
+  em seguida valem os mesmos conflitos do vínculo (`googleSub` já existente na conta ou
+  `sub` de outra conta → **409**) e o Google é vinculado/gravado antes de continuar o
+  login normal (role/app inclusive). O `sub` pertence a no máximo uma conta e cada conta
+  tem no máximo um Google vinculado. Contas `BLOCKED`/`DELETED` não logam nem são recriadas.
 - Vínculo com Google: `POST /auth/google/link` (autenticado, campo `tokenGmail`) exige
-  token válido e `sub` livre; reenviar o mesmo `sub` é idempotente; usuário já vinculado a
-  outro Google → **409** `Já existe uma conta Google vinculada. Desvincule antes de vincular outra.`;
-  `sub` de outra conta → **409** `Conta Google já vinculada a outro usuário`. O cadastro
-  aceita `tokenGmail` opcional e faz o vínculo na criação com as mesmas validações/conflitos.
+  token válido com `email_verified = true` (senão **400** `Token do Google inválido`) e
+  e-mail Google normalizado igual ao e-mail normalizado da conta EHS (divergente → **400**
+  `Use uma conta Google com o mesmo e-mail da sua conta EHS.`). `sub` livre; reenviar o
+  mesmo `sub` é idempotente; usuário já vinculado a outro Google → **409**
+  `Já existe uma conta Google vinculada. Desvincule antes de vincular outra.`; `sub` de
+  outra conta → **409** `Conta Google já vinculada a outro usuário`. O cadastro aceita
+  `tokenGmail` opcional e faz o vínculo na criação com as mesmas validações/conflitos,
+  exigindo `email_verified = true` e e-mail Google igual ao informado no cadastro
+  (divergente → **400** `Use a conta Google com o mesmo e-mail informado no cadastro.`).
   `DELETE /auth/google/unlink` é idempotente quando não há vínculo, mas é bloqueado (**409**
   `Defina uma senha antes de desvincular o Google: a conta ficaria sem método de acesso`)
   para contas sem senha local. `/auth/me` e o login expõem `googleLinked`/`googleEmail`
@@ -70,8 +96,9 @@
   bloqueio, troca de senha, mudança de roles ou logout-all invalidam os tokens em até
   `API_SECURITY_SESSION_CACHE_TTL_SECONDS` (padrão 30 s), sem esperar a expiração do JWT
   (padrão 168 h). Tokens com `ver` mais novo que o cache forçam nova consulta.
-- Segurança dos dados: o e-mail é normalizado (trim + lowercase) e único; senhas nunca
-  aparecem em DTOs/logs.
+- Segurança dos dados: o e-mail é normalizado (trim + lowercase) e único; o CPF é
+  armazenado só com dígitos, é único entre contas não `DELETED` e CPF de conta `DELETED`
+  não autentica; senhas nunca aparecem em DTOs/logs.
 
 ## 2. Roles e escopo de aplicação
 
@@ -130,11 +157,13 @@
 ## 3. Acesso a várias aplicações
 
 - Quem já tem conta e entra em outro app informa `app` (+ `role` quando necessário) no
-  **login**: se a role ainda não existe, recebe o link de **vínculo de acesso**
-  (`APP_ACCESS`) que adiciona a role **sem alterar a senha** e o login responde 202 sem
-  token. Sem `role` informada, o vínculo usa a role de auto-cadastro do app
-  (`FITNESS` → `HEALTH_USER`). O cadastro (`/auth/register`) de e-mail existente não
-  cria conta nem envia e-mail; a resposta genérica orienta a fazer login.
+  **login**, que pode ser feito com e-mail ou CPF no campo `email`: se a role ainda não
+  existe, recebe o link de **vínculo de acesso** (`APP_ACCESS`) que adiciona a role
+  **sem alterar a senha** e o login responde 202 sem token. Sem `role` informada, o
+  vínculo usa a role de auto-cadastro do app (`FITNESS` → `HEALTH_USER`). O cadastro
+  (`/auth/register`) de e-mail existente (com CPF livre) não cria conta nem envia e-mail;
+  a resposta genérica orienta a fazer login — porém CPF já cadastrado responde **409**
+  antes dessa resposta genérica.
 - Contas `BLOCKED`/`DELETED` não recebem e-mail e não geram novo cadastro.
 - A confirmação do vínculo não passa por ADMIN (é feita pelo dono do e-mail).
 - As páginas `/user/confirm/{id}` e `/user/app-access` são estáticas (mesmo padrão do
@@ -142,8 +171,12 @@
   dados do usuário.
 - Vínculo de conta Google é no nível da **conta** (não do app): `POST /auth/google/link`
   e `DELETE /auth/google/unlink` exigem JWT, atuam sempre no usuário autenticado e não
-  adicionam roles nem alteram senha. Depois de vinculado, o login com `tokenGmail` para
-  qualquer app usa o mesmo fluxo de role/vínculo de acesso descrito acima.
+  adicionam roles nem alteram senha. No login com `tokenGmail` para qualquer app, `sub`
+  já vinculado segue o fluxo normal de role/vínculo de acesso; `sub` não vinculado cujo
+  e-mail Google verificado pertence a conta `OK` recebe **409** `GOOGLE_LINK_REQUIRED` e
+  pode reenviar `tokenGmail` + `password` para vincular e entrar numa única chamada (o
+  vínculo é salvo e o fluxo de role/vínculo de acesso continua; token inválido, e-mail
+  divergente ou conflitos de vínculo seguem os mesmos erros de `/auth/google/link`).
 
 ## 4. Empresas
 

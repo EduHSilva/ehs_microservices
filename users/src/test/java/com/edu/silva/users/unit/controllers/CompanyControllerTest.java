@@ -48,7 +48,7 @@ class CompanyControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Find all companies successfully")
+                .jsonPath("$.message").isEqualTo("Empresas listadas com sucesso")
                 .jsonPath("$.data.items").isArray();
     }
 
@@ -75,7 +75,7 @@ class CompanyControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Company find successfully")
+                .jsonPath("$.message").isEqualTo("Empresa encontrada com sucesso")
                 .jsonPath("$.data").isNotEmpty();
     }
 
@@ -91,7 +91,7 @@ class CompanyControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Company successfully updated")
+                .jsonPath("$.message").isEqualTo("Empresa atualizada com sucesso")
                 .jsonPath("$.data").isNotEmpty();
     }
 
@@ -104,6 +104,6 @@ class CompanyControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Company successfully deleted");
+                .jsonPath("$.message").isEqualTo("Empresa excluída com sucesso");
     }
 }

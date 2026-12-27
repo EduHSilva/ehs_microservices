@@ -75,7 +75,7 @@ class AuthControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Auth successfully verified")
+                .jsonPath("$.message").isEqualTo("Autenticação realizada com sucesso")
                 .jsonPath("$.data.email").isEqualTo("test@email.com")
                 .jsonPath("$.data.token").isEqualTo("fake-jwt-token");
     }
@@ -85,7 +85,7 @@ class AuthControllerTest {
         AuthRequestDTO request = new AuthRequestDTO("test@email.com", "password123", null, AppScope.FINANCES, null);
 
         when(userService.login(any(AuthRequestDTO.class)))
-                .thenThrow(new BadCredentialsException("Invalid credentials"));
+                .thenThrow(new BadCredentialsException("E-mail/CPF ou senha inválidos"));
 
         client.post()
                 .uri("/auth/login")
@@ -93,7 +93,7 @@ class AuthControllerTest {
                 .exchange()
                 .expectStatus().isUnauthorized()
                 .expectBody()
-                .jsonPath("$.message").isEqualTo("Invalid credentials")
+                .jsonPath("$.message").isEqualTo("E-mail/CPF ou senha inválidos")
                 .jsonPath("$.data").doesNotExist();
     }
 
@@ -157,9 +157,57 @@ class AuthControllerTest {
                 .body(new RegisterRequestDTO(
                         "admin@gmail.com", "Eduardo", "senha123", null, UserRole.BUDGETS, null))
                 .exchange()
-                .expectStatus().isBadRequest();
+                .expectStatus().isBadRequest()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Informe o CPF");
 
         org.mockito.Mockito.verifyNoInteractions(userService);
+    }
+
+    @Test
+    void shouldReturnPtBrValidationMessageWithoutEnglishFieldPrefix() {
+        client.post()
+                .uri("/auth/register")
+                .body(new RegisterRequestDTO(
+                        "not-an-email", "Eduardo", "senha123", "52998224725", UserRole.BUDGETS, null))
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Informe um e-mail válido");
+
+        org.mockito.Mockito.verifyNoInteractions(userService);
+    }
+
+    @Test
+    void shouldReturnGoogleLinkRequiredConflictWithCode() {
+        AuthRequestDTO request = new AuthRequestDTO(null, null, "google-token", AppScope.FINANCES, null);
+        when(userService.login(any(AuthRequestDTO.class)))
+                .thenThrow(new CustomExceptions.GoogleLinkRequiredException());
+
+        client.post()
+                .uri("/auth/login")
+                .body(request)
+                .exchange()
+                .expectStatus().isEqualTo(409)
+                .expectBody()
+                .jsonPath("$.message").isEqualTo(
+                        "Já existe uma conta com este e-mail. Confirme sua senha para vincular o Google e entrar.")
+                .jsonPath("$.data.code").isEqualTo("GOOGLE_LINK_REQUIRED");
+    }
+
+    @Test
+    void shouldReturnPtBrBadRequestWhenCredentialsAreMissing() {
+        AuthRequestDTO request = new AuthRequestDTO("user@email.com", null, null, AppScope.FINANCES, null);
+        when(userService.login(any(AuthRequestDTO.class)))
+                .thenThrow(new CustomExceptions.BadRequestException("Informe a senha"));
+
+        client.post()
+                .uri("/auth/login")
+                .body(request)
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Informe a senha");
     }
 
     @Test

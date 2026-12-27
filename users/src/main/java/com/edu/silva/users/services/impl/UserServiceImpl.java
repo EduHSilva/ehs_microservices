@@ -45,10 +45,12 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -78,6 +80,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class UserServiceImpl implements UserService {
 
     private static final Duration RESEND_COOLDOWN = Duration.ofSeconds(60);
+    private static final String INVALID_CREDENTIALS_MESSAGE = "E-mail/CPF ou senha inválidos";
     private static final List<String> SORT_FIELDS = List.of("username", "email", "status", "createdDate", "lastLogin");
     private final Map<UUID, Instant> resendCooldowns = new ConcurrentHashMap<>();
 
@@ -101,10 +104,17 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public void save(RegisterRequestDTO dto) {
         if (dto.role() == UserRole.ADMIN) {
-            throw new CustomExceptions.InvalidRoleException("User cannot register with admin role");
+            throw new CustomExceptions.InvalidRoleException("Não é possível cadastrar usuário com a role ADMIN");
         }
 
         String cpf = CpfValidator.normalizeAndValidate(dto.cpf());
+
+        // O CPF repetido é verificado antes do retorno genérico de e-mail
+        // existente: os fronts usam o 409 para detectar conta já cadastrada em
+        // outro app e orientar o login.
+        if (repository.existsByCpf(cpf)) {
+            throw new CustomExceptions.ConflictException("CPF já cadastrado");
+        }
 
         String email = normalizeEmail(dto.email());
 
@@ -116,13 +126,11 @@ public class UserServiceImpl implements UserService {
             return;
         }
 
-        if (repository.existsByCpf(cpf)) {
-            throw new CustomExceptions.ConflictException("CPF já cadastrado");
-        }
-
         GoogleIdToken.Payload googlePayload = null;
         if (dto.tokenGmail() != null && !dto.tokenGmail().isBlank()) {
             googlePayload = verifyGooglePayload(dto.tokenGmail());
+            requireSameGoogleEmail(googlePayload, email,
+                    "Use a conta Google com o mesmo e-mail informado no cadastro.");
             String googleSub = googlePayload.getSubject();
             if (repository.findAnyByGoogleSub(googleSub).isPresent()) {
                 throw new CustomExceptions.ConflictException("Conta Google já vinculada a outro usuário");
@@ -497,7 +505,7 @@ public class UserServiceImpl implements UserService {
                                 Map.of("email", saved.getEmail()));
                         return new UserResponseDTO(saved);
                     } else {
-                        throw new CustomExceptions.InvalidStatusException("Invalid status for user confirmation");
+                        throw new CustomExceptions.InvalidStatusException("Status inválido para confirmação do usuário");
                     }
                 })
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(User.class.getSimpleName(), id));
@@ -641,7 +649,12 @@ public class UserServiceImpl implements UserService {
             throw new CustomExceptions.InvalidTokenException();
         }
 
-        user.setPassword(new BCryptPasswordEncoder().encode(dto.newPassword()));
+        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+        if (encoder.matches(dto.newPassword(), user.getPassword())) {
+            throw new CustomExceptions.InvalidPasswordException("A nova senha deve ser diferente da atual");
+        }
+
+        user.setPassword(encoder.encode(dto.newPassword()));
         user.setTokenVersion(user.getTokenVersion() + 1);
         repository.save(user);
 
@@ -735,13 +748,10 @@ public class UserServiceImpl implements UserService {
     public Optional<LoginResponseDTO> login(AuthRequestDTO dto) {
         User user;
         if (dto.tokenGmail() != null && !dto.tokenGmail().isBlank()) {
-            user = loginWithGoogle(dto.tokenGmail());
+            String password = dto.password() != null && !dto.password().isBlank() ? dto.password() : null;
+            user = loginWithGoogle(dto.tokenGmail(), password);
         } else {
-            UsernamePasswordAuthenticationToken userNamePassword =
-                    new UsernamePasswordAuthenticationToken(dto.email(), dto.password());
-
-            Authentication authentication = authenticationManager.authenticate(userNamePassword);
-            user = (User) authentication.getPrincipal();
+            user = authenticateLocally(dto);
         }
 
         if (user.getStatus() != UserStatus.OK) {
@@ -767,14 +777,92 @@ public class UserServiceImpl implements UserService {
     }
 
     /**
-     * Localiza a conta vinculada pelo claim {@code sub} do ID token do Google.
-     * Não valida pelo e-mail e não provisiona conta para e-mail desconhecido.
+     * Autenticação local por e-mail ou CPF. O identificador com {@code @} é
+     * tratado como e-mail (trim + lowercase); os demais são normalizados para
+     * dígitos e precisam ser um CPF válido de 11 dígitos. O
+     * {@code AuthenticationManager} valida a senha e o status da conta da mesma
+     * forma para e-mail e CPF.
+     */
+    private User authenticateLocally(AuthRequestDTO dto) {
+        String identifier = dto.email();
+        String password = dto.password();
+
+        if (identifier == null || identifier.isBlank()) {
+            throw new CustomExceptions.BadRequestException("Informe e-mail ou CPF e senha");
+        }
+        if (password == null || password.isBlank()) {
+            throw new CustomExceptions.BadRequestException("Informe a senha");
+        }
+
+        String loginIdentifier;
+        String trimmed = identifier.trim();
+        if (trimmed.contains("@")) {
+            loginIdentifier = normalizeEmail(trimmed);
+        } else {
+            String cpf = CpfValidator.normalize(trimmed);
+            if (!CpfValidator.isValid(cpf)) {
+                throw new BadCredentialsException(INVALID_CREDENTIALS_MESSAGE);
+            }
+            loginIdentifier = cpf;
+        }
+
+        UsernamePasswordAuthenticationToken userNamePassword =
+                new UsernamePasswordAuthenticationToken(loginIdentifier, password);
+        Authentication authentication = authenticationManager.authenticate(userNamePassword);
+        return (User) authentication.getPrincipal();
+    }
+
+    /**
+     * Resolve o login com Google pelo claim {@code sub}. Conta já vinculada segue
+     * o fluxo normal (ignorando senha). Sem vínculo:
+     * <ul>
+     *   <li>sem senha: e-mail Google verificado que corresponde a uma conta OK
+     *   sugere o vínculo (409 GOOGLE_LINK_REQUIRED); senão 401;</li>
+     *   <li>com senha: confere a senha local, cria o vínculo e continua o login.</li>
+     * </ul>
      * Contas BLOCKED/DELETED continuam bloqueadas pelo fluxo principal.
      */
-    private User loginWithGoogle(String tokenGmail) {
+    private User loginWithGoogle(String tokenGmail, String password) {
         GoogleIdToken.Payload payload = verifyGooglePayload(tokenGmail);
-        return repository.findAnyByGoogleSub(payload.getSubject())
-                .orElseThrow(CustomExceptions.GoogleAccountNotLinkedException::new);
+        String googleSub = payload.getSubject();
+
+        Optional<User> linked = repository.findAnyByGoogleSub(googleSub);
+        if (linked.isPresent()) {
+            return linked.get();
+        }
+
+        String googleEmail = normalizeEmail(payload.getEmail());
+        UserDetails details = repository.findByEmail(googleEmail);
+        User emailUser = details instanceof User user && user.getStatus() == UserStatus.OK ? user : null;
+
+        if (password == null) {
+            if (emailUser != null) {
+                throw new CustomExceptions.GoogleLinkRequiredException();
+            }
+            throw new CustomExceptions.GoogleAccountNotLinkedException();
+        }
+
+        if (emailUser == null) {
+            throw new CustomExceptions.GoogleAccountNotLinkedException();
+        }
+
+        if (!new BCryptPasswordEncoder().matches(password, emailUser.getPassword())) {
+            throw new CustomExceptions.InvalidPasswordException("Senha incorreta. Tente novamente.");
+        }
+
+        if (emailUser.getGoogleSub() != null && !emailUser.getGoogleSub().isBlank()) {
+            throw new CustomExceptions.ConflictException(
+                    "Já existe uma conta Google vinculada. Desvincule antes de vincular outra.");
+        }
+        if (repository.findAnyByGoogleSub(googleSub).isPresent()) {
+            throw new CustomExceptions.ConflictException("Conta Google já vinculada a outro usuário");
+        }
+
+        linkGoogleFields(emailUser, payload);
+        repository.save(emailUser);
+        AuditLogger.log(emailUser.getId() == null ? "anonymous" : emailUser.getId().toString(),
+                "USER_GOOGLE_LINK", User.class.getSimpleName(), emailUser.getId(), Map.of("origin", "login"));
+        return emailUser;
     }
 
     @Override
@@ -797,6 +885,9 @@ public class UserServiceImpl implements UserService {
         if (repository.findAnyByGoogleSub(googleSub).isPresent()) {
             throw new CustomExceptions.ConflictException("Conta Google já vinculada a outro usuário");
         }
+
+        requireSameGoogleEmail(payload, normalizeEmail(user.getEmail()),
+                "Use uma conta Google com o mesmo e-mail da sua conta EHS.");
 
         linkGoogleFields(user, payload);
         repository.save(user);
@@ -827,10 +918,22 @@ public class UserServiceImpl implements UserService {
 
     private GoogleIdToken.Payload verifyGooglePayload(String tokenGmail) {
         GoogleIdToken.Payload payload = verifyToken(tokenGmail);
-        if (payload == null || payload.getSubject() == null || payload.getSubject().isBlank()) {
-            throw new CustomExceptions.InvalidGmailTokenException("Invalid gmail token");
+        if (payload == null
+                || payload.getSubject() == null
+                || payload.getSubject().isBlank()
+                || payload.getEmail() == null
+                || payload.getEmail().isBlank()
+                || !Boolean.TRUE.equals(payload.getEmailVerified())) {
+            throw new CustomExceptions.InvalidGmailTokenException("Token do Google inválido");
         }
         return payload;
+    }
+
+    private void requireSameGoogleEmail(GoogleIdToken.Payload payload, String accountEmail, String mismatchMessage) {
+        String googleEmail = normalizeEmail(payload.getEmail());
+        if (googleEmail == null || !googleEmail.equals(accountEmail)) {
+            throw new CustomExceptions.BadRequestException(mismatchMessage);
+        }
     }
 
     private void linkGoogleFields(User user, GoogleIdToken.Payload payload) {

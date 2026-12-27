@@ -7,8 +7,8 @@ import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 
 public record UpdateUserRequestDTO(
-        @NotBlank String username,
-        @Email String email,
+        @NotBlank(message = "Informe o nome de usuário") String username,
+        @Email(message = "Informe um e-mail válido") String email,
         List<UserRole> roles
 ) {
     public UpdateUserRequestDTO(String username) {

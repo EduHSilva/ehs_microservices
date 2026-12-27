@@ -55,9 +55,23 @@ public class CustomExceptions {
         }
     }
 
+    public static class GoogleLinkRequiredException extends RuntimeException {
+        public static final String CODE = "GOOGLE_LINK_REQUIRED";
+
+        public GoogleLinkRequiredException() {
+            super("Já existe uma conta com este e-mail. Confirme sua senha para vincular o Google e entrar.");
+        }
+    }
+
     public static class EntityNotFoundException extends RuntimeException {
         public EntityNotFoundException(String entityName, Object id) {
-            super(id == null ? String.format("%s não encontrado", entityName) : String.format("%s não encontrado: %s", entityName, id));
+            String label = switch (entityName) {
+                case "User" -> "Usuário";
+                case "Company" -> "Empresa";
+                case "Worker" -> "Profissional";
+                default -> entityName;
+            };
+            super(id == null ? String.format("%s não encontrado", label) : String.format("%s não encontrado: %s", label, id));
         }
     }
 

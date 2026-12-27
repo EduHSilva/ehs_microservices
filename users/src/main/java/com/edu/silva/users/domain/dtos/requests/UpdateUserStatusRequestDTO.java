@@ -4,6 +4,6 @@ import com.edu.silva.users.domain.enums.UserStatus;
 import jakarta.validation.constraints.NotNull;
 
 public record UpdateUserStatusRequestDTO(
-        @NotNull UserStatus status
+        @NotNull(message = "Informe o status") UserStatus status
 ) {
 }

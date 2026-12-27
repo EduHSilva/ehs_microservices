@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Optional;
 import java.util.UUID;
 
-@Tag(name = "Auth", description = "Authentication, registration and password flows")
+@Tag(name = "Auth", description = "Fluxos de autenticação, cadastro e senha")
 @RestController
 @RequestMapping("auth")
 public class AuthController {
@@ -63,10 +63,10 @@ public class AuthController {
 
     @SecurityRequirement(name = "bearerAuth")
     @Operation(
-            summary = "Current user",
-            description = "Returns the authenticated user with a renewed session token "
-                    + "(sliding expiration). Clients should persist the returned token and "
-                    + "only discard it after a 401.")
+            summary = "Usuário atual",
+            description = "Retorna o usuário autenticado com um token de sessão renovado "
+                    + "(expiração deslizante). Os clientes devem persistir o token retornado e "
+                    + "só descartá-lo após um 401.")
     @GetMapping("me")
     public ResponseEntity<DefaultResponse<LoginResponseDTO>> me(
             @AuthenticationPrincipal User user,
@@ -74,19 +74,21 @@ public class AuthController {
         DecodedJWT jwt = verifyToken(authorization);
         LoginResponseDTO loginResponseDTO = LoginResponseDTO.of(
                 user, tokenService.generateToken(user, resolveApp(jwt)));
-        return ResponseEntity.ok(new DefaultResponse<>("Auth successfully verified", loginResponseDTO));
+        return ResponseEntity.ok(new DefaultResponse<>("Autenticação realizada com sucesso", loginResponseDTO));
     }
 
     @Operation(
-            summary = "Register a new user",
-            description = "Autocadastro público. Exige CPF válido e único (11 dígitos; máscara aceita e normalizada) "
-                    + "e não permite role ADMIN. E-mail já cadastrado retorna a mesma resposta genérica 202 sem "
-                    + "enviar novo e-mail; CPF ou conta Google já vinculada retorna 409. O usuário nasce como "
-                    + "WAITING_CONFIRMATION."
+            summary = "Cadastra um novo usuário",
+            description = "Autocadastro público. Exige CPF válido (400) e não permite role ADMIN. O CPF repetido é "
+                    + "verificado antes do retorno genérico de e-mail existente (409 CPF já cadastrado, inclusive quando "
+                    + "o e-mail também já existe). E-mail já cadastrado com CPF livre retorna a mesma resposta genérica "
+                    + "202 sem enviar novo e-mail. tokenGmail opcional exige token válido com email_verified=true, "
+                    + "e-mail do Google igual ao e-mail informado no cadastro e sub ainda não vinculado (400/409). "
+                    + "O usuário nasce como WAITING_CONFIRMATION."
     )
-    @ApiResponse(responseCode = "202", description = "Request accepted with a generic message (does not reveal whether the email exists)")
-    @ApiResponse(responseCode = "400", description = "Invalid payload, invalid CPF or forbidden ADMIN role")
-    @ApiResponse(responseCode = "409", description = "CPF already registered or Google account already linked")
+    @ApiResponse(responseCode = "202", description = "Requisição aceita com mensagem genérica (não revela se o e-mail existe)")
+    @ApiResponse(responseCode = "400", description = "Payload inválido, CPF inválido, role ADMIN não permitida, token do Google inválido ou e-mail do Google divergente")
+    @ApiResponse(responseCode = "409", description = "CPF já cadastrado ou conta Google já vinculada")
     @PostMapping("register")
     ResponseEntity<@NonNull DefaultResponse<Void>> save(@RequestBody @Valid RegisterRequestDTO dto) {
         service.save(dto);
@@ -94,8 +96,8 @@ public class AuthController {
                 .body(new DefaultResponse<>(REGISTER_MESSAGE));
     }
 
-    @Operation(summary = "Request access to an application for an existing account")
-    @ApiResponse(responseCode = "202", description = "Request accepted")
+    @Operation(summary = "Solicita acesso a uma aplicação para conta existente")
+    @ApiResponse(responseCode = "202", description = "Requisição aceita")
     @PostMapping("apps/request")
     ResponseEntity<@NonNull DefaultResponse<Void>> requestAppAccess(@RequestBody @Valid AppAccessRequestDTO dto) {
         service.requestAppAccess(dto);
@@ -103,7 +105,7 @@ public class AuthController {
                 .body(new DefaultResponse<>(GENERIC_EMAIL_MESSAGE));
     }
 
-    @Operation(summary = "Confirm application access using the emailed token")
+    @Operation(summary = "Confirma o acesso à aplicação com o token enviado por e-mail")
     @PostMapping("apps/confirm")
     ResponseEntity<@NonNull DefaultResponse<Void>> confirmAppAccess(@RequestBody @Valid ConfirmTokenRequestDTO dto) {
         service.confirmAppAccess(dto);
@@ -111,8 +113,8 @@ public class AuthController {
                 "Acesso à aplicação confirmado. Faça login novamente para obter um novo token"));
     }
 
-    @Operation(summary = "Start the password reset flow")
-    @ApiResponse(responseCode = "202", description = "Request accepted")
+    @Operation(summary = "Inicia o fluxo de redefinição de senha")
+    @ApiResponse(responseCode = "202", description = "Requisição aceita")
     @PostMapping("password/forgot")
     ResponseEntity<@NonNull DefaultResponse<Void>> forgotPassword(@RequestBody @Valid ForgotPasswordRequestDTO dto) {
         service.forgotPassword(dto);
@@ -120,7 +122,9 @@ public class AuthController {
                 .body(new DefaultResponse<>(GENERIC_EMAIL_MESSAGE));
     }
 
-    @Operation(summary = "Reset the password using the emailed token")
+    @Operation(
+            summary = "Redefine a senha usando o token enviado por e-mail",
+            description = "Redefine a senha com token de uso único. A nova senha deve ser diferente da atual (400).")
     @PostMapping("password/reset")
     ResponseEntity<@NonNull DefaultResponse<Void>> resetPassword(@RequestBody @Valid ResetPasswordRequestDTO dto) {
         service.resetPassword(dto);
@@ -128,7 +132,7 @@ public class AuthController {
     }
 
     @SecurityRequirement(name = "bearerAuth")
-    @Operation(summary = "Change the password of the authenticated user")
+    @Operation(summary = "Altera a senha do usuário autenticado")
     @PutMapping("password")
     public ResponseEntity<DefaultResponse<LoginResponseDTO>> changePassword(
             @RequestBody @Valid ChangePasswordRequestDTO dto,
@@ -159,8 +163,20 @@ public class AuthController {
     }
 
     @Operation(
-            summary = "Log in",
-            description = "Authenticates with email and password or a Google ID token (only for accounts with a linked Google account) and returns a JWT scoped to the requested app.")
+            summary = "Login",
+            description = "Autentica com e-mail/CPF e senha ou com Google ID token e retorna um JWT para o app "
+                    + "informado. O campo email aceita e-mail ou CPF (com ou sem máscara); credenciais/identificador "
+                    + "inválidos retornam 401. Sem tokenGmail, e-mail/CPF e senha são obrigatórios (400). "
+                    + "Google sem vínculo: se o e-mail verificado do Google corresponder a uma conta OK, retorna 409 "
+                    + "com data.code=GOOGLE_LINK_REQUIRED para o front confirmar a senha; caso contrário 401. "
+                    + "Se tokenGmail vier junto com password, a senha é verificada e o Google é vinculado durante o "
+                    + "login antes de seguir o fluxo normal de status/role/app.")
+    @ApiResponse(responseCode = "200", description = "Autenticado; retorna JWT com escopo do app")
+    @ApiResponse(responseCode = "202", description = "Conta sem a role do app; e-mail de vínculo de acesso enviado (sem token)")
+    @ApiResponse(responseCode = "400", description = "Credenciais ausentes, senha errada no vínculo com Google, token do Google inválido ou e-mail do Google divergente")
+    @ApiResponse(responseCode = "401", description = "E-mail/CPF ou senha inválidos, ou conta Google não vinculada")
+    @ApiResponse(responseCode = "403", description = "Conta inativa, app ADMIN ou role incompatível")
+    @ApiResponse(responseCode = "409", description = "GOOGLE_LINK_REQUIRED (data.code) ou conflito de conta Google")
     @PostMapping("login")
     public ResponseEntity<DefaultResponse<LoginResponseDTO>> login(@RequestBody @Valid AuthRequestDTO dto) {
         Optional<LoginResponseDTO> result = service.login(dto);
@@ -168,11 +184,15 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.ACCEPTED)
                     .body(new DefaultResponse<>(GENERIC_EMAIL_MESSAGE));
         }
-        return ResponseEntity.ok(new DefaultResponse<>("Auth successfully verified", result.get()));
+        return ResponseEntity.ok(new DefaultResponse<>("Autenticação realizada com sucesso", result.get()));
     }
 
     @SecurityRequirement(name = "bearerAuth")
-    @Operation(summary = "Link a Google account", description = "Links a Google account (identified by the token's sub claim) to the authenticated account. Re-sending the same Google account is idempotent.")
+    @Operation(
+            summary = "Vincula uma conta Google",
+            description = "Vincula a conta Google (claim sub do ID token) à conta autenticada. Exige token válido "
+                    + "com email_verified=true e e-mail do Google igual ao e-mail da conta EHS (mismatch → 400). "
+                    + "Reenviar o mesmo Google é idempotente; conflitos de vínculo retornam 409.")
     @PostMapping("google/link")
     public ResponseEntity<DefaultResponse<Void>> linkGoogle(
             @RequestBody @Valid GoogleLinkRequestDTO dto,
@@ -183,7 +203,7 @@ public class AuthController {
     }
 
     @SecurityRequirement(name = "bearerAuth")
-    @Operation(summary = "Unlink the Google account", description = "Removes the Google link of the authenticated account. Idempotent; blocked when the account has no local password.")
+    @Operation(summary = "Desvincula a conta Google", description = "Remove o vínculo Google da conta autenticada. Idempotente; bloqueado quando a conta não tem senha local.")
     @DeleteMapping("google/unlink")
     public ResponseEntity<DefaultResponse<Void>> unlinkGoogle(
             @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
@@ -193,10 +213,10 @@ public class AuthController {
     }
 
     @SecurityRequirement(name = "bearerAuth")
-    @Operation(summary = "Invalidate all sessions", description = "Revokes the authenticated user's active tokens by bumping the token version.")
+    @Operation(summary = "Invalida todas as sessões", description = "Revoga os tokens ativos do usuário autenticado incrementando a versão do token.")
     @PostMapping("logout-all")
     public ResponseEntity<DefaultResponse<Void>> logoutAll(@AuthenticationPrincipal User user) {
         service.invalidateSessions(user.getId());
-        return ResponseEntity.ok(new DefaultResponse<>("Sessions successfully invalidated"));
+        return ResponseEntity.ok(new DefaultResponse<>("Sessões invalidadas com sucesso"));
     }
 }

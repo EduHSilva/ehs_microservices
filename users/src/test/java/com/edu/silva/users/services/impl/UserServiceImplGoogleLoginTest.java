@@ -20,6 +20,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.util.List;
 import java.util.Optional;
@@ -104,6 +105,7 @@ class UserServiceImplGoogleLoginTest {
     void shouldRejectGoogleLoginForUnknownSubWithoutProvisioning() {
         doReturn(payload("unknown-sub", "novo@test.com")).when(service).verifyToken("google-token");
         when(repository.findAnyByGoogleSub("unknown-sub")).thenReturn(Optional.empty());
+        when(repository.findByEmail("novo@test.com")).thenReturn(null);
 
         CustomExceptions.GoogleAccountNotLinkedException ex = assertThrows(
                 CustomExceptions.GoogleAccountNotLinkedException.class,
@@ -111,22 +113,168 @@ class UserServiceImplGoogleLoginTest {
 
         assertEquals("Conta Google não vinculada. Entre com e-mail e senha e vincule o Google no seu perfil.",
                 ex.getMessage());
-        verify(repository, never()).findAnyByEmail(any());
         verify(repository, never()).save(any(User.class));
         verify(tokenService, never()).generateToken(any(User.class), any(AppScope.class));
     }
 
     @Test
-    void shouldNotLoginByEmailWhenAccountExistsButGoogleIsNotLinked() {
+    void shouldRequireGoogleLinkWithPasswordWhenVerifiedEmailMatchesActiveAccount() {
+        User user = localUser("edu@test.com", "encoded", UserRole.FINANCES);
+
+        doReturn(payload("g-sub", "Edu@Test.com")).when(service).verifyToken("google-token");
+        when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.empty());
+        when(repository.findByEmail("edu@test.com")).thenReturn(user);
+
+        CustomExceptions.GoogleLinkRequiredException ex = assertThrows(
+                CustomExceptions.GoogleLinkRequiredException.class,
+                () -> service.login(new AuthRequestDTO(null, null, "google-token", AppScope.FINANCES, null)));
+
+        assertEquals("Já existe uma conta com este e-mail. Confirme sua senha para vincular o Google e entrar.",
+                ex.getMessage());
+        assertNull(user.getGoogleSub());
+        verify(repository, never()).save(any(User.class));
+        verify(tokenService, never()).generateToken(any(User.class), any(AppScope.class));
+    }
+
+    @Test
+    void shouldRejectGoogleLoginWhenMatchingEmailAccountIsNotActive() {
+        User blocked = localUser("edu@test.com", "encoded", UserRole.FINANCES);
+        blocked.setStatus(UserStatus.BLOCKED);
+
         doReturn(payload("g-sub", "edu@test.com")).when(service).verifyToken("google-token");
         when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.empty());
+        when(repository.findByEmail("edu@test.com")).thenReturn(blocked);
 
         assertThrows(CustomExceptions.GoogleAccountNotLinkedException.class, () -> service.login(new AuthRequestDTO(
-                null, null, "google-token", AppScope.FITNESS, UserRole.HEALTH_USER)));
+                null, null, "google-token", AppScope.FINANCES, null)));
 
-        // Nem procura por e-mail nem cria vínculo/Conta automaticamente.
-        verify(repository, never()).findAnyByEmail(any());
         verify(repository, never()).save(any(User.class));
+    }
+
+    @Test
+    void shouldLinkGoogleDuringLoginAndAuthenticate() {
+        String password = "senhaSegura";
+        User user = localUser("edu@test.com", new BCryptPasswordEncoder().encode(password), UserRole.FINANCES);
+
+        doReturn(payload("g-sub", "EDU@test.com")).when(service).verifyToken("google-token");
+        when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.empty());
+        when(repository.findByEmail("edu@test.com")).thenReturn(user);
+        when(repository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(tokenService.generateToken(user, AppScope.FINANCES)).thenReturn("jwt-token");
+
+        Optional<LoginResponseDTO> result = service.login(new AuthRequestDTO(
+                null, password, "google-token", AppScope.FINANCES, null));
+
+        assertTrue(result.isPresent());
+        assertEquals("jwt-token", result.get().token());
+        assertEquals("g-sub", user.getGoogleSub());
+        assertEquals("edu@test.com", user.getGoogleEmail());
+        assertNotNull(user.getGoogleLinkedAt());
+        assertNotNull(user.getLastLogin());
+        assertTrue(result.get().googleLinked());
+        verify(repository, org.mockito.Mockito.times(2)).save(user);
+        verify(tokenService).generateToken(user, AppScope.FINANCES);
+    }
+
+    @Test
+    void shouldRejectLinkDuringLoginWhenPasswordIsWrong() {
+        String password = "senhaSegura";
+        User user = localUser("edu@test.com", new BCryptPasswordEncoder().encode(password), UserRole.FINANCES);
+
+        doReturn(payload("g-sub", "edu@test.com")).when(service).verifyToken("google-token");
+        when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.empty());
+        when(repository.findByEmail("edu@test.com")).thenReturn(user);
+
+        CustomExceptions.InvalidPasswordException ex = assertThrows(
+                CustomExceptions.InvalidPasswordException.class,
+                () -> service.login(new AuthRequestDTO(null, "errada", "google-token", AppScope.FINANCES, null)));
+
+        assertEquals("Senha incorreta. Tente novamente.", ex.getMessage());
+        assertNull(user.getGoogleSub());
+        verify(repository, never()).save(any(User.class));
+        verify(tokenService, never()).generateToken(any(User.class), any(AppScope.class));
+    }
+
+    @Test
+    void shouldReturn401WhenLinkDuringLoginEmailDoesNotExist() {
+        doReturn(payload("g-sub", "novo@test.com")).when(service).verifyToken("google-token");
+        when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.empty());
+        when(repository.findByEmail("novo@test.com")).thenReturn(null);
+
+        assertThrows(CustomExceptions.GoogleAccountNotLinkedException.class, () -> service.login(
+                new AuthRequestDTO(null, "senha123", "google-token", AppScope.FINANCES, null)));
+
+        verify(repository, never()).save(any(User.class));
+    }
+
+    @Test
+    void shouldIgnorePasswordWhenGoogleSubIsAlreadyLinked() {
+        User user = linkedUser("edu@test.com", "g-sub", "edu@test.com", UserRole.FINANCES);
+
+        doReturn(payload("g-sub", "edu@test.com")).when(service).verifyToken("google-token");
+        when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.of(user));
+        when(tokenService.generateToken(user, AppScope.FINANCES)).thenReturn("jwt-token");
+        when(repository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Optional<LoginResponseDTO> result = service.login(new AuthRequestDTO(
+                null, "qualquer-senha", "google-token", AppScope.FINANCES, null));
+
+        assertTrue(result.isPresent());
+        assertEquals("jwt-token", result.get().token());
+        verify(repository, never()).findByEmail(any());
+    }
+
+    @Test
+    void shouldRejectLinkDuringLoginWhenAccountAlreadyHasAnotherGoogleSub() {
+        String password = "senhaSegura";
+        User user = localUser("edu@test.com", new BCryptPasswordEncoder().encode(password), UserRole.FINANCES);
+        user.setGoogleSub("old-sub");
+
+        doReturn(payload("new-sub", "edu@test.com")).when(service).verifyToken("google-token");
+        when(repository.findAnyByGoogleSub("new-sub")).thenReturn(Optional.empty());
+        when(repository.findByEmail("edu@test.com")).thenReturn(user);
+
+        CustomExceptions.ConflictException ex = assertThrows(CustomExceptions.ConflictException.class,
+                () -> service.login(new AuthRequestDTO(null, password, "google-token", AppScope.FINANCES, null)));
+
+        assertEquals("Já existe uma conta Google vinculada. Desvincule antes de vincular outra.", ex.getMessage());
+        assertEquals("old-sub", user.getGoogleSub());
+        verify(repository, never()).save(any(User.class));
+    }
+
+    @Test
+    void shouldLinkDuringLoginThenSendAppAccessEmailWhenRoleIsMissing() {
+        String password = "senhaSegura";
+        User user = localUser("edu@test.com", new BCryptPasswordEncoder().encode(password), UserRole.STUDY);
+
+        doReturn(payload("g-sub", "edu@test.com")).when(service).verifyToken("google-token");
+        when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.empty());
+        when(repository.findByEmail("edu@test.com")).thenReturn(user);
+        when(repository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(tokenService.generateAppAccessToken(user, AppScope.FINANCES, "FINANCES")).thenReturn("token");
+
+        Optional<LoginResponseDTO> result = service.login(new AuthRequestDTO(
+                null, password, "google-token", AppScope.FINANCES, UserRole.FINANCES));
+
+        assertTrue(result.isEmpty());
+        assertEquals("g-sub", user.getGoogleSub());
+        verify(repository).save(user);
+        verify(producer).publishAppAccessEmail(user, "FINANCES", "FINANCES", "token");
+        verify(tokenService, never()).generateToken(any(User.class), any(AppScope.class));
+    }
+
+    @Test
+    void shouldRejectGoogleTokenWithUnverifiedEmailOnLogin() {
+        GoogleIdToken.Payload payload = payload("g-sub", "edu@test.com");
+        payload.setEmailVerified(false);
+        doReturn(payload).when(service).verifyToken("google-token");
+
+        CustomExceptions.InvalidGmailTokenException ex = assertThrows(
+                CustomExceptions.InvalidGmailTokenException.class,
+                () -> service.login(new AuthRequestDTO(null, null, "google-token", AppScope.FINANCES, null)));
+
+        assertEquals("Token do Google inválido", ex.getMessage());
+        verifyNoInteractions(repository);
     }
 
     @Test
@@ -219,7 +367,24 @@ class UserServiceImplGoogleLoginTest {
 
 
     @Test
-    void shouldLinkGoogleAccountBySubIgnoringGoogleEmail() {
+    void shouldLinkGoogleAccountWhenEmailMatchesAccount() {
+        UUID id = UUID.randomUUID();
+        User user = localUser("Edu@Test.com", "encoded", UserRole.BUDGETS);
+
+        doReturn(payload("g-sub", "edu@test.com")).when(service).verifyToken("google-token");
+        when(repository.findById(id)).thenReturn(Optional.of(user));
+        when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.empty());
+
+        service.linkGoogle(id, new GoogleLinkRequestDTO("google-token"));
+
+        assertEquals("g-sub", user.getGoogleSub());
+        assertEquals("edu@test.com", user.getGoogleEmail());
+        assertNotNull(user.getGoogleLinkedAt());
+        verify(repository).save(user);
+    }
+
+    @Test
+    void shouldRejectLinkingGoogleAccountWithDifferentEmail() {
         UUID id = UUID.randomUUID();
         User user = localUser("edu@test.com", "encoded", UserRole.BUDGETS);
 
@@ -227,12 +392,29 @@ class UserServiceImplGoogleLoginTest {
         when(repository.findById(id)).thenReturn(Optional.of(user));
         when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.empty());
 
-        service.linkGoogle(id, new GoogleLinkRequestDTO("google-token"));
+        CustomExceptions.BadRequestException ex = assertThrows(CustomExceptions.BadRequestException.class,
+                () -> service.linkGoogle(id, new GoogleLinkRequestDTO("google-token")));
 
-        assertEquals("g-sub", user.getGoogleSub());
-        assertEquals("outro@google.com", user.getGoogleEmail());
-        assertNotNull(user.getGoogleLinkedAt());
-        verify(repository).save(user);
+        assertEquals("Use uma conta Google com o mesmo e-mail da sua conta EHS.", ex.getMessage());
+        assertNull(user.getGoogleSub());
+        verify(repository, never()).save(any(User.class));
+    }
+
+    @Test
+    void shouldRejectLinkingGoogleAccountWithUnverifiedEmail() {
+        UUID id = UUID.randomUUID();
+        User user = localUser("edu@test.com", "encoded", UserRole.BUDGETS);
+        GoogleIdToken.Payload payload = payload("g-sub", "edu@test.com");
+        payload.setEmailVerified(false);
+
+        doReturn(payload).when(service).verifyToken("google-token");
+        when(repository.findById(id)).thenReturn(Optional.of(user));
+
+        CustomExceptions.InvalidGmailTokenException ex = assertThrows(CustomExceptions.InvalidGmailTokenException.class,
+                () -> service.linkGoogle(id, new GoogleLinkRequestDTO("google-token")));
+
+        assertEquals("Token do Google inválido", ex.getMessage());
+        verify(repository, never()).save(any(User.class));
     }
 
     @Test
@@ -243,7 +425,7 @@ class UserServiceImplGoogleLoginTest {
         user.setGoogleSub("g-sub");
         user.setGoogleEmail("google@test.com");
 
-        doReturn(payload("g-sub", "google@test.com")).when(service).verifyToken("google-token");
+        doReturn(payload("g-sub", "edu@test.com")).when(service).verifyToken("google-token");
         when(repository.findById(id)).thenReturn(Optional.of(user));
 
         service.linkGoogle(id, new GoogleLinkRequestDTO("google-token"));
@@ -258,7 +440,7 @@ class UserServiceImplGoogleLoginTest {
         user.setId(id);
         user.setGoogleSub("old-sub");
 
-        doReturn(payload("new-sub", "google@test.com")).when(service).verifyToken("google-token");
+        doReturn(payload("new-sub", "edu@test.com")).when(service).verifyToken("google-token");
         when(repository.findById(id)).thenReturn(Optional.of(user));
 
         CustomExceptions.ConflictException ex = assertThrows(CustomExceptions.ConflictException.class,
@@ -275,7 +457,7 @@ class UserServiceImplGoogleLoginTest {
         User user = localUser("edu@test.com", "encoded", UserRole.BUDGETS);
         User other = localUser("outro@test.com", "encoded", UserRole.STUDY);
 
-        doReturn(payload("g-sub", "google@test.com")).when(service).verifyToken("google-token");
+        doReturn(payload("g-sub", "edu@test.com")).when(service).verifyToken("google-token");
         when(repository.findById(id)).thenReturn(Optional.of(user));
         when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.of(other));
 
@@ -351,7 +533,7 @@ class UserServiceImplGoogleLoginTest {
 
     @Test
     void shouldLinkGoogleAccountOnSignupWhenTokenIsProvided() {
-        doReturn(payload("g-sub", "google@test.com")).when(service).verifyToken("google-token");
+        doReturn(payload("g-sub", "edu@test.com")).when(service).verifyToken("google-token");
         when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
         when(repository.existsByCpf("52998224725")).thenReturn(false);
         when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.empty());
@@ -364,16 +546,16 @@ class UserServiceImplGoogleLoginTest {
         User saved = captor.getValue();
         assertEquals("52998224725", saved.getCpf());
         assertEquals("g-sub", saved.getGoogleSub());
-        assertEquals("google@test.com", saved.getGoogleEmail());
+        assertEquals("edu@test.com", saved.getGoogleEmail());
         assertNotNull(saved.getGoogleLinkedAt());
         verify(producer).publishMessageEmail(saved);
     }
 
     @Test
     void shouldRejectSignupWithGoogleLinkedToAnotherUser() {
-        User other = linkedUser("outro@test.com", "g-sub", "google@test.com", UserRole.STUDY);
+        User other = linkedUser("outro@test.com", "g-sub", "edu@test.com", UserRole.STUDY);
 
-        doReturn(payload("g-sub", "google@test.com")).when(service).verifyToken("google-token");
+        doReturn(payload("g-sub", "edu@test.com")).when(service).verifyToken("google-token");
         when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
         when(repository.existsByCpf("52998224725")).thenReturn(false);
         when(repository.findAnyByGoogleSub("g-sub")).thenReturn(Optional.of(other));
@@ -393,10 +575,43 @@ class UserServiceImplGoogleLoginTest {
         when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
         when(repository.existsByCpf("52998224725")).thenReturn(false);
 
-        assertThrows(CustomExceptions.InvalidGmailTokenException.class,
+        CustomExceptions.InvalidGmailTokenException ex = assertThrows(CustomExceptions.InvalidGmailTokenException.class,
                 () -> service.save(new RegisterRequestDTO("edu@test.com", "Edu", "123", "52998224725",
                         UserRole.STUDY, null, "bad-token")));
 
+        assertEquals("Token do Google inválido", ex.getMessage());
+        verify(repository, never()).save(any(User.class));
+        verifyNoInteractions(producer);
+    }
+
+    @Test
+    void shouldRejectSignupWithUnverifiedGoogleEmail() {
+        GoogleIdToken.Payload payload = payload("g-sub", "edu@test.com");
+        payload.setEmailVerified(false);
+        doReturn(payload).when(service).verifyToken("google-token");
+        when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
+        when(repository.existsByCpf("52998224725")).thenReturn(false);
+
+        CustomExceptions.InvalidGmailTokenException ex = assertThrows(CustomExceptions.InvalidGmailTokenException.class,
+                () -> service.save(new RegisterRequestDTO("edu@test.com", "Edu", "123", "52998224725",
+                        UserRole.STUDY, null, "google-token")));
+
+        assertEquals("Token do Google inválido", ex.getMessage());
+        verify(repository, never()).save(any(User.class));
+        verifyNoInteractions(producer);
+    }
+
+    @Test
+    void shouldRejectSignupWithGoogleEmailMismatch() {
+        doReturn(payload("g-sub", "outro@test.com")).when(service).verifyToken("google-token");
+        when(repository.findAnyByEmail("edu@test.com")).thenReturn(Optional.empty());
+        when(repository.existsByCpf("52998224725")).thenReturn(false);
+
+        CustomExceptions.BadRequestException ex = assertThrows(CustomExceptions.BadRequestException.class,
+                () -> service.save(new RegisterRequestDTO("edu@test.com", "Edu", "123", "52998224725",
+                        UserRole.STUDY, null, "google-token")));
+
+        assertEquals("Use a conta Google com o mesmo e-mail informado no cadastro.", ex.getMessage());
         verify(repository, never()).save(any(User.class));
         verifyNoInteractions(producer);
     }

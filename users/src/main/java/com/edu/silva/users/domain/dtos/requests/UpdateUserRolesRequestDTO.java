@@ -8,5 +8,6 @@ import java.util.List;
 /**
  * Adiciona roles a um usuário sem substituir as existentes.
  */
-public record UpdateUserRolesRequestDTO(@NotEmpty List<UserRole> roles) {
+public record UpdateUserRolesRequestDTO(
+        @NotEmpty(message = "Informe ao menos uma role") List<UserRole> roles) {
 }
