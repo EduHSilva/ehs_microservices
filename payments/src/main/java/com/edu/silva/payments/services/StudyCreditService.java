@@ -145,6 +145,7 @@ public class StudyCreditService {
             }
             repository.saveAndFlush(purchase);
         }
+        deactivateBestEffort(purchase.getStripePaymentLinkId());
         studyClient.confirmCreditPurchase(new StudyCreditConfirmRequest(
                 purchase.getId(),
                 purchase.getUserId(),

@@ -253,6 +253,7 @@ public class PaymentService {
             }
             paymentLinkRepository.saveAndFlush(link);
         }
+        deactivateBestEffort(link.getStripePaymentLinkId());
         budgetsClient.notifyPaymentStatus(new BudgetPaymentCallbackRequest(
                 link.getBudgetId(),
                 link.getStripePaymentLinkId(),

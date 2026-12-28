@@ -548,6 +548,7 @@ class PaymentServiceTest {
         assertThat(callback.paymentLinkId()).isEqualTo("plink_existing");
         assertThat(callback.paymentStatus()).isEqualTo("PAID");
         assertThat(callback.paidAt()).isEqualTo(link.getPaidAt().toString());
+        verify(stripeGateway).deactivatePaymentLink("plink_existing");
 
         ArgumentCaptor<PaymentWebhookEvent> eventCaptor = ArgumentCaptor.forClass(PaymentWebhookEvent.class);
         verify(webhookEventRepository).saveAndFlush(eventCaptor.capture());

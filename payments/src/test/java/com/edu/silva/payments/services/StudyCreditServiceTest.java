@@ -181,6 +181,7 @@ class StudyCreditServiceTest {
         assertThat(request.amountCents()).isEqualTo(500L);
         assertThat(request.currency()).isEqualTo("BRL");
         assertThat(request.paidAt()).isEqualTo(pending.getPaidAt().toString());
+        verify(stripeGateway).deactivatePaymentLink("plink_study");
     }
 
     @Test
