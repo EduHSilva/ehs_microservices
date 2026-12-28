@@ -142,7 +142,7 @@ class GroqQuizClientTest {
         val payload = mapper.readTree(request.body)
         assertThat(payload.path("model").asText()).isEqualTo("primary-model")
         assertThat(payload.path("temperature").asDouble()).isEqualTo(0.4)
-        assertThat(payload.path("max_completion_tokens").asInt()).isEqualTo(1800)
+        assertThat(payload.path("max_completion_tokens").asInt()).isEqualTo(6000)
         val messages = payload.path("messages")
         assertThat(messages.size()).isEqualTo(2)
         assertThat(messages.path(0).path("role").asText()).isEqualTo("system")

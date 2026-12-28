@@ -48,7 +48,7 @@ class GroqQuizClient(
         val payload = mapOf(
             "model" to modelName,
             "temperature" to 0.4,
-            "max_completion_tokens" to 1800,
+            "max_completion_tokens" to 6000,
             "messages" to listOf(
                 mapOf("role" to "system", "content" to "You generate study quizzes. Answer ONLY with valid JSON. No markdown fences, no extra text."),
                 mapOf("role" to "user", "content" to prompt)
