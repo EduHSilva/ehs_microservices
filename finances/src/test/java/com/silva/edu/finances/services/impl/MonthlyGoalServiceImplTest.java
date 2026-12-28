@@ -298,6 +298,37 @@ class MonthlyGoalServiceImplTest {
     }
 
     @Test
+    void updateRejectsInitialBalanceChangeAfterContribution() {
+        MonthlyGoal goal = goal();
+        goal.setInitialBalance(BigDecimal.valueOf(100));
+        when(goals.findById(goalId)).thenReturn(Optional.of(goal));
+        when(contributions.existsByGoalIdAndUserId(goalId, userId)).thenReturn(true);
+        MonthlyGoalRequest request = new MonthlyGoalRequest("Reserva", accountId, GoalMode.FIXED,
+                BigDecimal.valueOf(500), BigDecimal.valueOf(250), null, "2026-11", true, false, false);
+
+        assertThatThrownBy(() -> service.update(goalId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Initial balance can only be changed before any contribution exists");
+
+        verify(goals, never()).save(any());
+    }
+
+    @Test
+    void updateAllowsUnchangedInitialBalanceAfterContribution() {
+        MonthlyGoal goal = goal();
+        goal.setInitialBalance(BigDecimal.valueOf(100));
+        when(goals.findById(goalId)).thenReturn(Optional.of(goal));
+        when(goals.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        MonthlyGoalRequest request = new MonthlyGoalRequest("Reserva", accountId, GoalMode.FIXED,
+                BigDecimal.valueOf(500), BigDecimal.valueOf(100), null, "2026-11", true, true, false);
+
+        service.update(goalId, request);
+
+        verify(contributions, never()).existsByGoalIdAndUserId(any(), any());
+        verify(goals).save(goal);
+    }
+
+    @Test
     void updateReserveUnsetsOtherReserveGoalsAndIgnoresItself() {
         MonthlyGoal goal = goal();
         goal.setReserve(false);

@@ -72,6 +72,10 @@ public class MonthlyGoalServiceImpl implements MonthlyGoalService {
         if (!goal.getAccountId().equals(request.accountId().trim()))
             throw new IllegalArgumentException("The account of an investment goal cannot be changed");
         BigDecimal newInitialBalance = request.initialBalance() == null ? BigDecimal.ZERO : request.initialBalance();
+        BigDecimal currentInitialBalance = goal.getInitialBalance() == null ? BigDecimal.ZERO : goal.getInitialBalance();
+        if (newInitialBalance.compareTo(currentInitialBalance) != 0
+                && contributions.existsByGoalIdAndUserId(goal.getId(), goal.getUserId()))
+            throw new IllegalArgumentException("Initial balance can only be changed before any contribution exists");
         if (goal.isActive() && !request.active()
                 && (savedOf(goal).signum() != 0 || newInitialBalance.signum() != 0))
             throw new IllegalArgumentException("Only investments with zero balance can be archived");
