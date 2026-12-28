@@ -142,7 +142,7 @@ class FlashcardServiceImpl(
             "again", "wrong", "errei" -> {
                 card.repetitions = 0
                 card.intervalDays = 1
-                card.easeFactor = max(1.3, card.easeFactor - 0.2)
+                card.easeFactor = adjustEase(card.easeFactor, -0.2)
                 card.dueDate = plusDays(now, 1)
             }
             "good", "ok", "acertei" -> {
@@ -152,7 +152,7 @@ class FlashcardServiceImpl(
                     2 -> 3
                     else -> max(1, (card.intervalDays * card.easeFactor).roundToInt())
                 }
-                card.easeFactor = max(1.3, card.easeFactor + 0.05)
+                card.easeFactor = adjustEase(card.easeFactor, 0.05)
                 card.dueDate = plusDays(now, card.intervalDays)
             }
             else -> throw InvalidRequestException("Review quality must be 'again' or 'good'")
@@ -188,6 +188,11 @@ class FlashcardServiceImpl(
     private fun normalizeDescription(value: String?): String? {
         val trimmed = value?.trim()
         return if (trimmed.isNullOrEmpty()) null else trimmed
+    }
+
+    private fun adjustEase(current: Double, delta: Double): Double {
+        val rounded = ((current + delta) * 100).roundToInt() / 100.0
+        return max(1.3, rounded)
     }
 
     private fun plusDays(date: Date, days: Int): Date {
