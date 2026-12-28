@@ -109,7 +109,8 @@ class BudgetTenantPostgresIntegrationTest {
         assertThatThrownBy(() -> clientService.update(created.getId(), new UpdateClientRequestDTO(
                 "Invasão", "invasao@example.com", null, null, ClientStatus.DONE)))
                 .isInstanceOf(CustomExceptions.EntityNotFoundException.class);
-        clientService.delete(created.getId());
+        assertThatThrownBy(() -> clientService.delete(created.getId()))
+                .isInstanceOf(CustomExceptions.EntityNotFoundException.class);
         assertThat(jdbc.queryForObject(
                 "SELECT status FROM clients WHERE id = ?", String.class, created.getId()))
                 .isEqualTo("WORKING");
@@ -174,7 +175,8 @@ class BudgetTenantPostgresIntegrationTest {
                 "Orçamento com cliente alheio", clientA, 10, "x",
                 List.of(new ItemDTO(null, "Item", null, 1, 10.0, 0)), null, null)))
                 .isInstanceOf(CustomExceptions.EntityNotFoundException.class);
-        budgetService.delete(created.getId());
+        assertThatThrownBy(() -> budgetService.delete(created.getId()))
+                .isInstanceOf(CustomExceptions.EntityNotFoundException.class);
         assertThat(jdbc.queryForObject(
                 "SELECT status FROM budgets WHERE id = ?", String.class, created.getId()))
                 .isEqualTo("WAITING");
