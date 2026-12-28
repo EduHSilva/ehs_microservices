@@ -74,6 +74,16 @@ func UpdateMealHandler(ctx *gin.Context) {
 		return
 	}
 
+	var duplicatedMeal diet.Meal
+	if err := db.Where("name = ? AND student_id = ? AND id <> ?", request.Name, studentID, meal.ID).First(&duplicatedMeal).Error; err == nil {
+		message := localizer.MustLocalize(&i18n.LocalizeConfig{MessageID: "alreadyExists"})
+		helper.SendError(ctx, http.StatusBadRequest, message)
+		return
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
+		return
+	}
+
 	existingFoods, err := existingMealFoodIDs(meal.ID)
 	if err != nil {
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)

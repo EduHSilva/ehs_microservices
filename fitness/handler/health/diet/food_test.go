@@ -52,8 +52,11 @@ func TestConvertFoodMarksCustomOnlyForAuthoredFoods(t *testing.T) {
 	}
 
 	author := "user-1"
-	custom := ConvertFoodsToResponse(&diet.Food{Name: "Panqueca", AuthorID: &author})
+	custom := ConvertFoodsToResponse(&diet.Food{Code: "user-123", Name: "Panqueca", AuthorID: &author})
 	if !custom.Custom {
 		t.Fatal("alimento próprio deve ser marcado como custom")
+	}
+	if custom.Code != "user-123" {
+		t.Fatalf("alimento próprio deve expor o code, veio %q", custom.Code)
 	}
 }

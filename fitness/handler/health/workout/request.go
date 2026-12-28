@@ -13,6 +13,9 @@ type CreateWorkoutRequest struct {
 	Name      string                   `json:"name"`
 	StudentID string                   `json:"student_id"`
 	Exercises []ExerciseWorkoutRequest `json:"exercises"`
+	// DayOfWeek follows ISO-8601 (1 = Monday, 7 = Sunday). Absent/0 keeps the
+	// workout unscheduled.
+	DayOfWeek *uint `json:"dayOfWeek"`
 }
 
 type ExerciseWorkoutRequest struct {
@@ -42,6 +45,14 @@ func (r CreateWorkoutRequest) Validate() error {
 	}
 	if len(r.Exercises) == 0 {
 		return helper.ErrParamIsRequired("exercises", "exercise")
+	}
+	if r.DayOfWeek != nil && *r.DayOfWeek > 7 {
+		return helper.ErrParamIsRequired("dayOfWeek", "value between 0 and 7")
+	}
+	for _, exercise := range r.Exercises {
+		if exercise.ExerciseID == 0 {
+			return helper.ErrParamIsRequired("exercise_id", "integer")
+		}
 	}
 	if err := ValidateWorkoutTechniques(r.Exercises); err != nil {
 		return err
@@ -128,6 +139,11 @@ func (r UpdateWorkoutRequest) Validate() error {
 	}
 	if r.DayOfWeek != nil && *r.DayOfWeek > 7 {
 		return helper.ErrParamIsRequired("dayOfWeek", "value between 0 and 7")
+	}
+	for _, exercise := range r.Exercises {
+		if exercise.ExerciseID == 0 {
+			return helper.ErrParamIsRequired("exercise_id", "integer")
+		}
 	}
 	if err := ValidateWorkoutTechniques(r.Exercises); err != nil {
 		return err

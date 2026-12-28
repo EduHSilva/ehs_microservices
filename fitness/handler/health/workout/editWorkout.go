@@ -65,6 +65,15 @@ func UpdateWorkoutHandler(ctx *gin.Context) {
 		return
 	}
 
+	if valid, err := validateWorkoutExerciseIDs(caller.ID, request.Exercises); err != nil {
+		logger.ErrF("error validating workout exercises: %s", err.Error())
+		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
+		return
+	} else if !valid {
+		helper.SendErrorDefault(ctx, http.StatusNotFound, localizer)
+		return
+	}
+
 	work := &workout.Workout{}
 	err := db.Where("id = ? AND student_id = ?", id, studentID).First(work).Error
 	if err != nil {
@@ -72,6 +81,16 @@ func UpdateWorkoutHandler(ctx *gin.Context) {
 			helper.SendErrorDefault(ctx, http.StatusNotFound, localizer)
 			return
 		}
+		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
+		return
+	}
+
+	var duplicated workout.Workout
+	if err := db.Where("name = ? AND student_id = ? AND id <> ?", request.Name, studentID, work.ID).First(&duplicated).Error; err == nil {
+		message := localizer.MustLocalize(&i18n.LocalizeConfig{MessageID: "alreadyExists"})
+		helper.SendError(ctx, http.StatusBadRequest, message)
+		return
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
 		return
 	}

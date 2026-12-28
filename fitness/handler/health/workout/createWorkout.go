@@ -57,6 +57,30 @@ func CreateWorkoutHandler(ctx *gin.Context) {
 		return
 	}
 
+	if valid, err := validateWorkoutExerciseIDs(caller.ID, request.Exercises); err != nil {
+		logger.ErrF("error validating workout exercises: %s", err.Error())
+		helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
+		return
+	} else if !valid {
+		helper.SendErrorDefault(ctx, http.StatusNotFound, localizer)
+		return
+	}
+
+	if request.DayOfWeek != nil && *request.DayOfWeek > 0 {
+		var taken int64
+		if err := db.Model(&workout.Workout{}).
+			Where("student_id = ? AND day_of_week = ?", studentID, *request.DayOfWeek).
+			Count(&taken).Error; err != nil {
+			logger.ErrF("Error checking workout day: %s", err.Error())
+			helper.SendErrorDefault(ctx, http.StatusInternalServerError, localizer)
+			return
+		}
+		if taken > 0 {
+			helper.SendError(ctx, http.StatusBadRequest, "dayOfWeek already has a workout")
+			return
+		}
+	}
+
 	var existingWorkout workout.Workout
 	if err := db.Where("name = ? AND student_id = ?", request.Name, studentID).First(&existingWorkout).Error; err == nil {
 		logger.Err("Workout already exists")
@@ -71,10 +95,15 @@ func CreateWorkoutHandler(ctx *gin.Context) {
 		return
 	}
 
+	dayOfWeek := uint(0)
+	if request.DayOfWeek != nil {
+		dayOfWeek = *request.DayOfWeek
+	}
 	work := workout.Workout{
 		Name:      request.Name,
 		StudentID: studentID,
 		AuthorID:  caller.ID,
+		DayOfWeek: dayOfWeek,
 	}
 
 	for i, e := range request.Exercises {
@@ -94,4 +123,26 @@ func CreateWorkoutHandler(ctx *gin.Context) {
 	}
 
 	helper.SendSuccess(ctx, ConvertWorkoutToWorkoutResponse(&work, locale))
+}
+
+func validateWorkoutExerciseIDs(callerID string, exercises []ExerciseWorkoutRequest) (bool, error) {
+	ids := make([]uint, 0, len(exercises))
+	seen := make(map[uint]struct{}, len(exercises))
+	for _, exercise := range exercises {
+		if _, ok := seen[exercise.ExerciseID]; ok {
+			continue
+		}
+		seen[exercise.ExerciseID] = struct{}{}
+		ids = append(ids, exercise.ExerciseID)
+	}
+
+	var count int64
+	err := db.Model(&workout.Exercise{}).
+		Where("id IN ?", ids).
+		Where("author_id IS NULL OR author_id = '' OR author_id = ?", callerID).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return int(count) == len(ids), nil
 }

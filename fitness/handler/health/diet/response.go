@@ -71,6 +71,7 @@ func ConvertFoodToResponse(food *diet.MealFood) ResponseDataFood {
 
 type FoodResponse struct {
 	ID           uint    `json:"id"`
+	Code         string  `json:"code,omitempty"`
 	Name         string  `json:"name"`
 	Calories     float64 `json:"calories"`
 	Protein      float64 `json:"protein"`
@@ -85,6 +86,7 @@ type FoodResponse struct {
 func ConvertFoodsToResponse(food *diet.Food) FoodResponse {
 	return FoodResponse{
 		ID:           food.ID,
+		Code:         food.Code,
 		Name:         food.Name,
 		Calories:     food.Calories,
 		Protein:      food.Protein,
