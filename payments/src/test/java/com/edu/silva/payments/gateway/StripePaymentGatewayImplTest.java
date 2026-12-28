@@ -519,6 +519,45 @@ class StripePaymentGatewayImplTest {
     }
 
     @Test
+    void shouldTreatCancelAtAsScheduledCancellationDuringTrial() {
+        StripePaymentGatewayImpl gateway = gateway("sk_test_local", WEBHOOK_SECRET, apiBase());
+        customResponse.set("""
+                {"id":"sub_local","object":"subscription","customer":"cus_local","status":"trialing",
+                 "cancel_at":1798688194,"canceled_at":1798429173,"cancel_at_period_end":false,
+                 "trial_end":1798688194,
+                 "items":{"object":"list","data":[
+                   {"id":"si_local","object":"subscription_item",
+                    "price":{"id":"price_local","object":"price"},
+                    "current_period_start":1798429173,"current_period_end":1798688194}
+                 ]}}
+                """);
+
+        var state = gateway.retrieveSubscription("sub_local");
+
+        assertThat(state.status()).isEqualTo("trialing");
+        assertThat(state.cancelAtPeriodEnd()).isTrue();
+    }
+
+    @Test
+    void shouldNotTreatCanceledSubscriptionAsScheduledCancellation() {
+        StripePaymentGatewayImpl gateway = gateway("sk_test_local", WEBHOOK_SECRET, apiBase());
+        customResponse.set("""
+                {"id":"sub_local","object":"subscription","customer":"cus_local","status":"canceled",
+                 "cancel_at":1798688194,"canceled_at":1798429173,"cancel_at_period_end":false,
+                 "items":{"object":"list","data":[
+                   {"id":"si_local","object":"subscription_item",
+                    "price":{"id":"price_local","object":"price"},
+                    "current_period_start":1798429173,"current_period_end":1798688194}
+                 ]}}
+                """);
+
+        var state = gateway.retrieveSubscription("sub_local");
+
+        assertThat(state.status()).isEqualTo("canceled");
+        assertThat(state.cancelAtPeriodEnd()).isFalse();
+    }
+
+    @Test
     void shouldRefundLatestPaidInvoiceChargeViaSdk() {
         StripePaymentGatewayImpl gateway = gateway("sk_test_local", WEBHOOK_SECRET, apiBase());
 

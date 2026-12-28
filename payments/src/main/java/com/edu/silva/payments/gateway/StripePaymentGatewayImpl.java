@@ -703,6 +703,9 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
         Map<String, String> metadata = subscription.getMetadata() == null
                 ? Map.of()
                 : new HashMap<>(subscription.getMetadata());
+        boolean canceled = "canceled".equalsIgnoreCase(subscription.getStatus());
+        boolean cancelAtPeriodEnd = Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                || (!canceled && subscription.getCancelAt() != null);
         return new StripeSubscriptionState(
                 subscription.getId(),
                 subscription.getCustomer(),
@@ -710,7 +713,7 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
                 priceId,
                 periodStart,
                 periodEnd,
-                Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd()),
+                cancelAtPeriodEnd,
                 trialEnd,
                 metadata
         );
