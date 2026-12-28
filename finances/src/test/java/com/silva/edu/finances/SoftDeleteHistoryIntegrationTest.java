@@ -118,6 +118,43 @@ class SoftDeleteHistoryIntegrationTest {
     }
 
     @Test
+    void investmentCategoryLookupIgnoresIncomeCategories() {
+        UUID user = UUID.randomUUID();
+        Category incomeInvestment = new Category();
+        incomeInvestment.setUserId(user);
+        incomeInvestment.setTitle("Resgate");
+        incomeInvestment.setIncome(true);
+        incomeInvestment.setGoal(0);
+        incomeInvestment.setStatus(CategoryStatus.ACTIVE);
+        incomeInvestment.setClassification(CategoryClassification.INVESTMENT);
+        categories.saveAndFlush(incomeInvestment);
+
+        Category expenseInvestment = new Category();
+        expenseInvestment.setUserId(user);
+        expenseInvestment.setTitle("Investimentos");
+        expenseInvestment.setIncome(false);
+        expenseInvestment.setGoal(0);
+        expenseInvestment.setStatus(CategoryStatus.ACTIVE);
+        expenseInvestment.setClassification(CategoryClassification.INVESTMENT);
+        categories.saveAndFlush(expenseInvestment);
+
+        Category found = categories.findFirstByUserIdAndClassification(user, CategoryClassification.INVESTMENT).orElseThrow();
+        assertThat(found.getId()).isEqualTo(expenseInvestment.getId());
+        assertThat(found.isIncome()).isFalse();
+
+        UUID incomeOnlyUser = UUID.randomUUID();
+        Category incomeOnly = new Category();
+        incomeOnly.setUserId(incomeOnlyUser);
+        incomeOnly.setTitle("Resgate");
+        incomeOnly.setIncome(true);
+        incomeOnly.setGoal(0);
+        incomeOnly.setStatus(CategoryStatus.ACTIVE);
+        incomeOnly.setClassification(CategoryClassification.INVESTMENT);
+        categories.saveAndFlush(incomeOnly);
+        assertThat(categories.findFirstByUserIdAndClassification(incomeOnlyUser, CategoryClassification.INVESTMENT)).isEmpty();
+    }
+
+    @Test
     void recurrencePendingFinderReturnsOnlyPendingOccurrences() {
         UUID user = UUID.randomUUID();
         String accountId = "ACC-" + user;
