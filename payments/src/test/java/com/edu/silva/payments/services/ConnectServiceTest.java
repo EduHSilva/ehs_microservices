@@ -227,6 +227,15 @@ class ConnectServiceTest {
     }
 
     @Test
+    void shouldRejectDashboardWhenAccountNotReady() {
+        when(repository.findByUserId(userId)).thenReturn(Optional.of(account(false, false, false)));
+
+        assertThatThrownBy(() -> service.startDashboard(userId))
+                .isInstanceOf(PaymentExceptions.ConflictException.class);
+        verifyNoInteractions(stripeGateway);
+    }
+
+    @Test
     void shouldRejectDashboardWhenAccountMissing() {
         when(repository.findByUserId(userId)).thenReturn(Optional.empty());
 

@@ -75,6 +75,11 @@ public class ConnectService {
         ConnectedAccount account = repository.findByUserId(userId)
                 .orElseThrow(() -> new PaymentExceptions.NotFoundException(
                         "Conta de recebimento ainda não cadastrada"));
+        if (!account.ready()) {
+            throw new PaymentExceptions.ConflictException(
+                    "Conclua o cadastro de recebimentos no Stripe em Configurações > Pagamentos "
+                            + "para abrir o painel de recebimentos");
+        }
         return stripeGateway.createAccountLoginLink(account.getStripeAccountId());
     }
 

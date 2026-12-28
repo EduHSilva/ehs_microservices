@@ -118,7 +118,8 @@ class ClientServiceImplTest {
     void shouldNotDeleteClientFromAnotherTenant() {
         when(repository.findByIdAndUserId(clientId, userId)).thenReturn(Optional.empty());
 
-        service.delete(clientId);
+        assertThatThrownBy(() -> service.delete(clientId))
+                .isInstanceOf(CustomExceptions.EntityNotFoundException.class);
 
         verify(repository).findByIdAndUserId(clientId, userId);
         verify(repository, never()).deleteById(any(UUID.class));

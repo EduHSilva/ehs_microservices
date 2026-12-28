@@ -53,7 +53,8 @@ public class WorkerServiceImpl implements WorkerService {
     @Transactional
     public void delete(UUID userId, UUID id) {
         repository.findByIdAndUserId(id, userId)
-                .ifPresent(entity -> repository.deleteById(id));
+                .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(Worker.class.getSimpleName(), id));
+        repository.deleteById(id);
     }
 
     @Override

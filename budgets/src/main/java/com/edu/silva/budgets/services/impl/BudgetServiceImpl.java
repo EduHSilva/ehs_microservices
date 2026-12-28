@@ -113,7 +113,8 @@ public class BudgetServiceImpl implements BudgetService {
     public void delete(UUID id) {
         tenantFilter.apply();
         repository.findByIdAndUserId(id, tenantFilter.currentUserId())
-                .ifPresent(entity -> repository.deleteById(id));
+                .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(Budget.class.getSimpleName(), id));
+        repository.deleteById(id);
     }
 
     @Override
@@ -232,6 +233,12 @@ public class BudgetServiceImpl implements BudgetService {
         Budget budget = repository.findByApprovalToken(token)
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(Budget.class.getSimpleName(), token));
         requireActivePublicLink(budget);
+
+        if (budget.getStatus() != BudgetStatus.WAITING && budget.getStatus() != BudgetStatus.SEND) {
+            throw new CustomExceptions.InvalidStatusException(
+                    "Transição de status inválida: "
+                            + budget.getStatus() + " -> " + decision);
+        }
 
         if (!budget.getStatus().canTransitionTo(decision)) {
             throw new CustomExceptions.InvalidStatusException(

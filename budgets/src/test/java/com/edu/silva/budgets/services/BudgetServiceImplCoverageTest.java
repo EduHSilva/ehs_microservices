@@ -184,7 +184,8 @@ class BudgetServiceImplCoverageTest {
     void shouldNotDeleteBudgetFromAnotherTenant() {
         when(repository.findByIdAndUserId(budgetId, userId)).thenReturn(Optional.empty());
 
-        service.delete(budgetId);
+        assertThatThrownBy(() -> service.delete(budgetId))
+                .isInstanceOf(CustomExceptions.EntityNotFoundException.class);
 
         verify(repository, never()).deleteById(any(UUID.class));
     }

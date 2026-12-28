@@ -163,7 +163,8 @@ class WorkerServiceImplTest {
     void shouldNotDeleteWorkerFromAnotherUser() {
         when(repository.findByIdAndUserId(workerId, userId)).thenReturn(Optional.empty());
 
-        service.delete(userId, workerId);
+        assertThatThrownBy(() -> service.delete(userId, workerId))
+                .isInstanceOf(CustomExceptions.EntityNotFoundException.class);
 
         verify(repository).findByIdAndUserId(workerId, userId);
         verify(repository, never()).deleteById(any(UUID.class));

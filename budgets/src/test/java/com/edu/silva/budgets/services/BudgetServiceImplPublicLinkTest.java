@@ -194,6 +194,30 @@ class BudgetServiceImplPublicLinkTest {
     }
 
     @Test
+    void shouldRejectRepeatedPublicDecision() {
+        UUID token = budget.getApprovalToken();
+        budget.setStatus(BudgetStatus.APPROVED);
+        when(repository.findByApprovalToken(token)).thenReturn(Optional.of(budget));
+
+        assertThatThrownBy(() -> service.decideByApprovalToken(token, BudgetStatus.APPROVED))
+                .isInstanceOf(CustomExceptions.InvalidStatusException.class);
+
+        verify(repository, never()).save(any(Budget.class));
+    }
+
+    @Test
+    void shouldAllowPublicDecisionFromSendStatus() {
+        UUID token = budget.getApprovalToken();
+        budget.setStatus(BudgetStatus.SEND);
+        when(repository.findByApprovalToken(token)).thenReturn(Optional.of(budget));
+        when(repository.save(any(Budget.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BudgetResponseDTO result = service.decideByApprovalToken(token, BudgetStatus.DENY);
+
+        assertThat(result.getStatus()).isEqualTo(BudgetStatus.DENY);
+    }
+
+    @Test
     void shouldRegenerateApprovalTokenForOwner() {
         UUID oldToken = budget.getApprovalToken();
         Instant oldExpiry = budget.getApprovalTokenExpiresAt();

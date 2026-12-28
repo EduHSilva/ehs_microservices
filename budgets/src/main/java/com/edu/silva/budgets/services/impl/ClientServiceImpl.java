@@ -46,7 +46,8 @@ public class ClientServiceImpl implements ClientService {
     public void delete(UUID id) {
         tenantFilter.apply();
         repository.findByIdAndUserId(id, tenantFilter.currentUserId())
-                .ifPresent(entity -> repository.deleteById(id));
+                .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(Client.class.getSimpleName(), id));
+        repository.deleteById(id);
     }
 
     @Override
