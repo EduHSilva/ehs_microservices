@@ -23,7 +23,7 @@ navegador / apps
       ├── study (9191)          notas, projetos, foco, flashcards SRS, ABNT, simulado
       ├── notifications (8484)  consumo de fila e envio de e-mails
       ├── fitness (9090, Go)    treinos, dieta, planos e vínculo aluno/profissional
-      └── payments (8282)       links Stripe Connect (cobrança direta), taxa embutida, assinaturas e webhooks
+      └── payments (8282)       links Stripe Connect (destination charge), taxa embutida, assinaturas e webhooks
 
 service-discover (8761) <── registro Eureka de todos os serviços
 admin (9091)            <── Spring Boot Admin sobre o registro Eureka
@@ -45,7 +45,7 @@ O `gateway` expõe cada serviço pelo prefixo do nome (`/users/**`, `/budgets/**
 | [`admin`](admin/README.md) | 9091 | — | Java / Spring Boot Admin | Painel de monitoramento das instâncias registradas |
 | [`gateway`](gateway/README.md) | 8080 | — | Java / Spring Cloud Gateway | Roteamento, autenticação JWT, escopo por app e CORS |
 | [`users`](users/README.md) | 8181 | `users` | Java | Cadastro/login, JWT, roles, empresas, funcionários/ajudantes/terceiros, links de acesso e perfis internos |
-| [`payments`](payments/README.md) | 8282 | `payments` | Java | Links Stripe Connect (cobrança direta do prestador) com taxa embutida, assinaturas, entitlements, webhooks e callback interno de status para o `budgets` |
+| [`payments`](payments/README.md) | 8282 | `payments` | Java | Links Stripe Connect (destination charge para o prestador) com taxa embutida, assinaturas, entitlements, webhooks e callback interno de status para o `budgets` |
 | [`budgets`](budgets/README.md) | 8383 | `budgets` | Java | Clientes, orçamentos, itens, aprovação pública, kanban, cobrança por link e integração de pagamentos recebidos com o Finanças (plano pago) |
 | [`notifications`](notifications/README.md) | 8484 | `notifications` | Java | Consumo da fila de e-mail, templates i18n, SMTP e histórico |
 | [`finances`](finances/README.md) | 8989 | `finances` | Java | Contas PF/PJ, compartilhamento, transações, importação, recorrências, cartões, metas, projeções e rotas internas para o `budgets`/assistant |

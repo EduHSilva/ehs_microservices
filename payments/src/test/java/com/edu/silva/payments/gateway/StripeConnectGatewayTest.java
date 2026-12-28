@@ -142,7 +142,7 @@ class StripeConnectGatewayTest {
     }
 
     @Test
-    void shouldCreateDirectChargePaymentLinkWithFeeLineAndConnectedAccountHeader() {
+    void shouldCreateDestinationChargePaymentLinkWithFeeLineAndTransferData() {
         StripePaymentGatewayImpl gateway = gateway("sk_test_local", CONNECT_WEBHOOK_SECRET);
 
         CreatedPaymentLink created = gateway.createPaymentLink(new CreatePaymentLinkCommand(
@@ -155,7 +155,7 @@ class StripeConnectGatewayTest {
         RecordedRequest request = requests.get(0);
         assertThat(request.method()).isEqualTo("POST");
         assertThat(request.path()).isEqualTo("/v1/payment_links");
-        assertThat(request.stripeAccountHeader()).isEqualTo("acct_local");
+        assertThat(request.stripeAccountHeader()).isNull();
         assertThat(request.body())
                 .contains("line_items[0][price_data][unit_amount]=12345")
                 .contains("line_items[0][price_data][product_data][name]=Orçamento")
@@ -163,12 +163,14 @@ class StripeConnectGatewayTest {
                 .contains("line_items[1][price_data][product_data][name]=Taxa de pagamento (cartão)")
                 .contains("payment_method_types[0]=card")
                 .contains("payment_method_types[1]=pix")
+                .contains("transfer_data[destination]=acct_local")
+                .contains("transfer_data[amount]=12345")
                 .contains("metadata[budgetId]=budget-1")
                 .contains("metadata[userId]=user-1");
     }
 
     @Test
-    void shouldOmitFeeLineWhenFeeIsZeroAndSendNoConnectedAccountWhenAbsent() {
+    void shouldOmitFeeLineAndTransferDataWhenFeeIsZeroAndAccountAbsent() {
         StripePaymentGatewayImpl gateway = gateway("sk_test_local", CONNECT_WEBHOOK_SECRET);
 
         gateway.createPaymentLink(new CreatePaymentLinkCommand(
@@ -180,20 +182,21 @@ class StripeConnectGatewayTest {
         assertThat(request.body())
                 .contains("line_items[0][price_data][unit_amount]=12345")
                 .doesNotContain("line_items[1]")
+                .doesNotContain("transfer_data")
                 .doesNotContain("metadata[budgetId]")
                 .doesNotContain("metadata[userId]");
     }
 
     @Test
-    void shouldDeactivateLinkUsingConnectedAccountHeader() {
+    void shouldDeactivatePlatformOwnedLinkWithoutConnectedAccountHeader() {
         StripePaymentGatewayImpl gateway = gateway("sk_test_local", CONNECT_WEBHOOK_SECRET);
 
-        gateway.deactivatePaymentLink("plink_old", "acct_local");
+        gateway.deactivatePaymentLink("plink_old");
 
         RecordedRequest request = requests.get(0);
         assertThat(request.method()).isEqualTo("POST");
         assertThat(request.path()).isEqualTo("/v1/payment_links/plink_old");
-        assertThat(request.stripeAccountHeader()).isEqualTo("acct_local");
+        assertThat(request.stripeAccountHeader()).isNull();
         assertThat(request.body()).contains("active=false");
     }
 

@@ -100,7 +100,7 @@ class StripePaymentGatewayImplTest {
     void shouldReturnNotConfiguredWhenDeactivatingWithoutSecretKey() {
         StripePaymentGatewayImpl gateway = gateway("", WEBHOOK_SECRET, "");
 
-        assertThatThrownBy(() -> gateway.deactivatePaymentLink("plink_old", null))
+        assertThatThrownBy(() -> gateway.deactivatePaymentLink("plink_old"))
                 .isInstanceOf(PaymentExceptions.PaymentGatewayNotConfiguredException.class);
     }
 
@@ -180,7 +180,7 @@ class StripePaymentGatewayImplTest {
     void shouldIgnoreBlankIdOnDeactivate() {
         StripePaymentGatewayImpl gateway = gateway("sk_test", WEBHOOK_SECRET, "http://localhost:1");
 
-        gateway.deactivatePaymentLink("  ", null);
+        gateway.deactivatePaymentLink("  ");
     }
 
     private HttpServer server;
@@ -320,7 +320,7 @@ class StripePaymentGatewayImplTest {
     void shouldDeactivateStripePaymentLinkViaSdk() {
         StripePaymentGatewayImpl gateway = gateway("sk_test_local", WEBHOOK_SECRET, apiBase());
 
-        gateway.deactivatePaymentLink("plink_old", null);
+        gateway.deactivatePaymentLink("plink_old");
 
         assertThat(requests).hasSize(1);
         assertThat(requests.get(0).method()).isEqualTo("POST");

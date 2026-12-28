@@ -18,7 +18,6 @@ import com.stripe.model.StripeCollection;
 import com.stripe.model.Subscription;
 import com.stripe.model.SubscriptionItem;
 import com.stripe.model.checkout.Session;
-import com.stripe.net.RequestOptions;
 import com.stripe.net.Webhook;
 import com.stripe.param.AccountCreateParams;
 import com.stripe.param.AccountLinkCreateParams;
@@ -149,11 +148,15 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
                     .build());
         }
 
-        RequestOptions options = requestOptions(command.stripeAccountId());
+        if (command.stripeAccountId() != null && !command.stripeAccountId().isBlank()) {
+            params.setTransferData(PaymentLinkCreateParams.TransferData.builder()
+                    .setDestination(command.stripeAccountId())
+                    .setAmount(baseCents)
+                    .build());
+        }
+
         try {
-            PaymentLink link = options == null
-                    ? client.v1().paymentLinks().create(params.build())
-                    : client.v1().paymentLinks().create(params.build(), options);
+            PaymentLink link = client.v1().paymentLinks().create(params.build());
             if (link == null || link.getId() == null || link.getId().isBlank()
                     || link.getUrl() == null || link.getUrl().isBlank()) {
                 throw new PaymentExceptions.PaymentGatewayException(
@@ -167,7 +170,7 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
     }
 
     @Override
-    public void deactivatePaymentLink(String stripePaymentLinkId, String stripeAccountId) {
+    public void deactivatePaymentLink(String stripePaymentLinkId) {
         StripeClient client = requireClient();
         if (stripePaymentLinkId == null || stripePaymentLinkId.isBlank()) {
             return;
@@ -176,12 +179,7 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
             PaymentLinkUpdateParams params = PaymentLinkUpdateParams.builder()
                     .setActive(false)
                     .build();
-            RequestOptions options = requestOptions(stripeAccountId);
-            if (options == null) {
-                client.v1().paymentLinks().update(stripePaymentLinkId, params);
-            } else {
-                client.v1().paymentLinks().update(stripePaymentLinkId, params, options);
-            }
+            client.v1().paymentLinks().update(stripePaymentLinkId, params);
         } catch (StripeException e) {
             throw new PaymentExceptions.PaymentGatewayException(
                     "Falha ao desativar link de pagamento no provedor");
@@ -637,13 +635,6 @@ public class StripePaymentGatewayImpl implements StripePaymentGateway {
                 trimToNull(account.getCountry()),
                 trimToNull(account.getEmail())
         );
-    }
-
-    private RequestOptions requestOptions(String stripeAccountId) {
-        if (stripeAccountId == null || stripeAccountId.isBlank()) {
-            return null;
-        }
-        return RequestOptions.builder().setStripeAccount(stripeAccountId).build();
     }
 
     private List<String> extractStringList(JsonNode node) {

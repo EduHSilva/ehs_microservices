@@ -9,7 +9,7 @@ public interface StripePaymentGateway {
 
     CreatedPaymentLink createPaymentLink(CreatePaymentLinkCommand command);
 
-    void deactivatePaymentLink(String stripePaymentLinkId, String stripeAccountId);
+    void deactivatePaymentLink(String stripePaymentLinkId);
 
     StripeWebhookEvent verifyAndParseWebhook(String payload, String signatureHeader);
 
