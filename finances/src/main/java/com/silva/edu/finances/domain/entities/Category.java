@@ -9,7 +9,6 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.SQLDelete;
-import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.annotations.Filter;
 import org.hibernate.annotations.FilterDef;
@@ -25,7 +24,6 @@ import java.util.UUID;
 @AllArgsConstructor
 @Table(name = "category")
 @SQLDelete(sql = "UPDATE category SET status = 'DELETED' WHERE id=?")
-@SQLRestriction("status <> 'DELETED'")
 @FilterDef(name = "userFilter", parameters = @ParamDef(name = "userId", type = UUID.class))
 @Filter(name = "userFilter", condition = "user_id = :userId"
         + " or user_id in (select a.owner_id from finance_account a join finance_account_member m on m.account_id = a.id"

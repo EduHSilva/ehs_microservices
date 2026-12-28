@@ -88,6 +88,7 @@ public class FinanceIntegrationServiceImpl implements FinanceIntegrationService 
         }
 
         Category category = categories.findById(request.categoryId())
+                .filter(found -> found.getStatus() != com.silva.edu.finances.domain.enums.CategoryStatus.DELETED)
                 .filter(found -> user.equals(found.getUserId()))
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(
                         Category.class.getSimpleName(), request.categoryId()));

@@ -70,17 +70,23 @@ class RecurrenceServiceImplTest {
         recurrence.setAccountId("ACC");
         recurrence.setCategory(category(false, "Antiga"));
         Category newCategory = category(true, "Salário");
+        Transaction pending = new Transaction();
+        pending.setId(UUID.randomUUID());
+        pending.setStatus(TransactionStatus.PENDING);
         when(repository.findById(recurrenceId)).thenReturn(Optional.of(recurrence));
         when(categoryService.requireAccessible(newCategory.getId())).thenReturn(newCategory);
         when(repository.save(recurrence)).thenReturn(recurrence);
+        when(transactionRepository.findAllByRecurrenceIdAndUserIdAndStatus(
+                recurrenceId, recurrence.getUserId(), TransactionStatus.PENDING)).thenReturn(List.of(pending));
 
         service.update(recurrenceId, new UpdateRecurrenceRequestDTO(
                 5, "Salário", null, null, BigDecimal.TEN, newCategory.getId(), true, null, null, false));
 
         assertThat(recurrence.getCategory()).isEqualTo(newCategory);
         assertThat(recurrence.isIncome()).isTrue();
-        verify(transactionRepository).updatePendingCategoryByRecurrence(
-                recurrenceId, recurrence.getUserId(), newCategory, true);
+        assertThat(pending.getCategory()).isSameAs(newCategory);
+        assertThat(pending.isIncome()).isTrue();
+        verify(transactionRepository).saveAll(List.of(pending));
     }
 
     @Test
@@ -90,6 +96,9 @@ class RecurrenceServiceImplTest {
         recurrence.setUserId(UUID.randomUUID());
         recurrence.setAccountId("ACC");
         recurrence.setCategory(category(false, "Mercado"));
+        Transaction pending = new Transaction();
+        pending.setId(UUID.randomUUID());
+        pending.setStatus(TransactionStatus.PENDING);
         CreditCard card = new CreditCard();
         card.setId(UUID.randomUUID());
         card.setAccountId("ACC");
@@ -97,13 +106,16 @@ class RecurrenceServiceImplTest {
         when(repository.findById(recurrenceId)).thenReturn(Optional.of(recurrence));
         when(creditCardRepository.findById(card.getId())).thenReturn(Optional.of(card));
         when(repository.save(recurrence)).thenReturn(recurrence);
+        when(transactionRepository.findAllByRecurrenceIdAndUserIdAndStatus(
+                recurrenceId, recurrence.getUserId(), TransactionStatus.PENDING)).thenReturn(List.of(pending));
 
         service.update(recurrenceId, new UpdateRecurrenceRequestDTO(5, "Mercado", null, null, BigDecimal.TEN,
                 null, false, null, card.getId(), false));
 
         assertThat(recurrence.getCreditCard()).isEqualTo(card);
-        verify(transactionRepository).updatePendingCardByRecurrence(
-                recurrenceId, recurrence.getUserId(), TransactionEntryType.CARD, card);
+        assertThat(pending.getCreditCard()).isSameAs(card);
+        assertThat(pending.getEntryType()).isEqualTo(TransactionEntryType.CARD);
+        verify(transactionRepository).saveAll(List.of(pending));
     }
 
     @Test
@@ -478,10 +490,9 @@ class RecurrenceServiceImplTest {
         assertThat(recurrence.getValue()).isEqualByComparingTo(BigDecimal.valueOf(80));
         assertThat(response.getEntryType()).isEqualTo("NORMAL");
         assertThat(response.getCreditCardId()).isNull();
-        verify(transactionRepository).updatePendingCardByRecurrence(
-                recurrenceId, owner, TransactionEntryType.NORMAL, null);
-        verify(transactionRepository, never()).updatePendingCategoryByRecurrence(
-                any(), any(), any(), anyBoolean());
+        verify(transactionRepository).findAllByRecurrenceIdAndUserIdAndStatus(
+                recurrenceId, owner, TransactionStatus.PENDING);
+        verify(transactionRepository, never()).saveAll(any());
     }
 
     @Test
@@ -491,19 +502,23 @@ class RecurrenceServiceImplTest {
         CreditCard oldCard = card(UUID.randomUUID(), "ACC-1", "Antigo");
         CreditCard newCard = card(UUID.randomUUID(), "ACC-1", "Novo");
         Recurrence recurrence = newRecurrence(recurrenceId, "ACC-1", owner, expense, oldCard);
+        Transaction pending = new Transaction();
+        pending.setId(UUID.randomUUID());
+        pending.setStatus(TransactionStatus.PENDING);
         when(repository.findById(recurrenceId)).thenReturn(Optional.of(recurrence));
         when(creditCardRepository.findById(newCard.getId())).thenReturn(Optional.of(newCard));
         when(repository.save(recurrence)).thenReturn(recurrence);
+        when(transactionRepository.findAllByRecurrenceIdAndUserIdAndStatus(
+                recurrenceId, owner, TransactionStatus.PENDING)).thenReturn(List.of(pending));
 
         RecurrenceResponseDTO response = service.update(recurrenceId, new UpdateRecurrenceRequestDTO(
                 7, "Mercado", null, null, BigDecimal.TEN, null, null, null, newCard.getId(), false));
 
         assertThat(recurrence.getCreditCard()).isSameAs(newCard);
+        assertThat(pending.getCreditCard()).isSameAs(newCard);
+        assertThat(pending.getEntryType()).isEqualTo(TransactionEntryType.CARD);
         verify(accountService, times(2)).requireAccess("ACC-1");
-        verify(transactionRepository).updatePendingCardByRecurrence(
-                recurrenceId, owner, TransactionEntryType.CARD, newCard);
-        verify(transactionRepository, never()).updatePendingCategoryByRecurrence(
-                any(), any(), any(), anyBoolean());
+        verify(transactionRepository).saveAll(List.of(pending));
         assertThat(response.getCreditCardId()).isEqualTo(newCard.getId());
         assertThat(response.getCreditCardName()).isEqualTo("Novo");
         assertThat(response.getEntryType()).isEqualTo("CARD");
@@ -584,9 +599,8 @@ class RecurrenceServiceImplTest {
         assertThat(recurrence.getStatus()).isEqualTo(RecurrenceStatus.PENDING);
         assertThat(response.isIncome()).isTrue();
         assertThat(response.getStatus()).isEqualTo(RecurrenceStatus.PENDING);
-        verify(transactionRepository, never()).updatePendingCategoryByRecurrence(
-                any(), any(), any(), anyBoolean());
-        verify(transactionRepository, never()).updatePendingCardByRecurrence(any(), any(), any(), any());
+        verify(transactionRepository, never()).findAllByRecurrenceIdAndUserIdAndStatus(
+                any(), any(), any());
     }
 
     @Test

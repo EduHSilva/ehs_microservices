@@ -82,18 +82,24 @@ class TransactionServiceImplTest {
         recurrence.setId(UUID.randomUUID());
         recurrence.setUserId(UUID.randomUUID());
         transaction.setRecurrence(recurrence);
+        Transaction pending = new Transaction();
+        pending.setId(UUID.randomUUID());
+        pending.setStatus(TransactionStatus.PENDING);
         Category newCategory = category(false, "Nova");
         when(repository.findById(transactionId)).thenReturn(Optional.of(transaction));
         when(categoryService.requireAccessible(newCategory.getId())).thenReturn(newCategory);
+        when(repository.findAllByRecurrenceIdAndUserIdAndStatus(
+                recurrence.getId(), recurrence.getUserId(), TransactionStatus.PENDING)).thenReturn(List.of(transaction, pending));
         when(repository.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
 
         service.update(transactionId, request(newCategory.getId(), false));
 
         assertThat(recurrence.getCategory()).isEqualTo(newCategory);
         assertThat(recurrence.isIncome()).isFalse();
+        assertThat(pending.getCategory()).isSameAs(newCategory);
+        assertThat(pending.isIncome()).isFalse();
         verify(recurrenceRepository).save(recurrence);
-        verify(repository).updatePendingCategoryByRecurrenceExcept(
-                recurrence.getId(), recurrence.getUserId(), newCategory, false, transactionId);
+        verify(repository).saveAll(List.of(pending));
     }
 
     @Test

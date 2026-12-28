@@ -66,29 +66,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     @org.springframework.data.jpa.repository.Modifying
     @Query("update Transaction t set t.status = com.silva.edu.finances.domain.enums.TransactionStatus.DELETED where t.recurrence.id = :recurrenceId and t.userId = :userId and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.PENDING")
     int deletePendingByRecurrence(@Param("recurrenceId") UUID recurrenceId, @Param("userId") UUID userId);
-    @Modifying
-    @Query("update Transaction t set t.category = :category, t.income = :income where t.recurrence.id = :recurrenceId and t.userId = :userId and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.PENDING")
-    int updatePendingCategoryByRecurrence(@Param("recurrenceId") UUID recurrenceId, @Param("userId") UUID userId,
-                                          @Param("category") com.silva.edu.finances.domain.entities.Category category,
-                                          @Param("income") boolean income);
-    @Modifying
-    @Query("update Transaction t set t.category = :category, t.income = :income where t.recurrence.id = :recurrenceId and t.userId = :userId and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.PENDING and t.id <> :excludedId")
-    int updatePendingCategoryByRecurrenceExcept(@Param("recurrenceId") UUID recurrenceId, @Param("userId") UUID userId,
-                                                @Param("category") com.silva.edu.finances.domain.entities.Category category,
-                                                @Param("income") boolean income,
-                                                @Param("excludedId") UUID excludedId);
-    // Ocorrências pendentes espelham o cartão da recorrência; confirmadas mantêm o histórico.
-    @Modifying
-    @Query("update Transaction t set t.entryType = :entryType, t.creditCard = :card where t.recurrence.id = :recurrenceId and t.userId = :userId and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.PENDING")
-    int updatePendingCardByRecurrence(@Param("recurrenceId") UUID recurrenceId, @Param("userId") UUID userId,
-                                      @Param("entryType") com.silva.edu.finances.domain.enums.TransactionEntryType entryType,
-                                      @Param("card") com.silva.edu.finances.domain.entities.CreditCard card);
-    @Modifying
-    @Query("update Transaction t set t.entryType = :entryType, t.creditCard = :card where t.recurrence.id = :recurrenceId and t.userId = :userId and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.PENDING and t.id <> :excludedId")
-    int updatePendingCardByRecurrenceExcept(@Param("recurrenceId") UUID recurrenceId, @Param("userId") UUID userId,
-                                            @Param("entryType") com.silva.edu.finances.domain.enums.TransactionEntryType entryType,
-                                            @Param("card") com.silva.edu.finances.domain.entities.CreditCard card,
-                                            @Param("excludedId") UUID excludedId);
+    List<Transaction> findAllByRecurrenceIdAndUserIdAndStatus(UUID recurrenceId, UUID userId,
+                                                               com.silva.edu.finances.domain.enums.TransactionStatus status);
     @Query("select t.income, coalesce(sum(t.value), 0) from Transaction t where t.userId = :userId and t.accountId = :accountId and t.entryType in " + REPORT_TYPES + " and t.status = com.silva.edu.finances.domain.enums.TransactionStatus.OK and t.category.classification = :classification and t.executionDate < :asOf group by t.income")
     List<Object[]> sumByClassification(@Param("userId") UUID userId, @Param("accountId") String accountId,
                                        @Param("classification") com.silva.edu.finances.domain.enums.CategoryClassification classification,

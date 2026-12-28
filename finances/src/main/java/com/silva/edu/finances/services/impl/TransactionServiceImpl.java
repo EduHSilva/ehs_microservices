@@ -242,6 +242,7 @@ public class TransactionServiceImpl implements TransactionService {
 
     private CreditCard requireCardOfAccount(UUID creditCardId, String accountId) {
         CreditCard card = creditCardRepository.findById(creditCardId)
+                .filter(found -> found.getStatus() != com.silva.edu.finances.domain.enums.CardStatus.DELETED)
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(CreditCard.class.getSimpleName(), creditCardId));
         if (accountId == null || !accountId.equals(card.getAccountId()))
             throw new IllegalArgumentException("Credit card does not belong to the informed account");
@@ -267,8 +268,16 @@ public class TransactionServiceImpl implements TransactionService {
         recurrence.setCategory(category);
         recurrence.setIncome(category.isIncome());
         recurrenceRepository.save(recurrence);
-        repository.updatePendingCategoryByRecurrenceExcept(
-                recurrence.getId(), recurrence.getUserId(), category, category.isIncome(), transaction.getId());
+        List<Transaction> pending = repository.findAllByRecurrenceIdAndUserIdAndStatus(
+                        recurrence.getId(), recurrence.getUserId(), TransactionStatus.PENDING)
+                .stream()
+                .filter(occurrence -> !occurrence.getId().equals(transaction.getId()))
+                .toList();
+        for (Transaction occurrence : pending) {
+            occurrence.setCategory(category);
+            occurrence.setIncome(category.isIncome());
+        }
+        if (!pending.isEmpty()) repository.saveAll(pending);
     }
 
     /** Conta contraparte das pernas TRANSFER, para identificar a transferência no extrato. */

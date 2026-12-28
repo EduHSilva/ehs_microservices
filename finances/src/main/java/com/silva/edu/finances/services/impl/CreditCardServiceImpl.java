@@ -145,7 +145,9 @@ public class CreditCardServiceImpl implements CreditCardService {
                 throw new CustomExceptions.ConflictException("Cannot delete a card with open invoices ("
                         + invoice.invoiceMonth() + ")");
         }
-        cards.delete(card);
+        // Soft delete via status evita conflito do Hibernate com transações carregadas da fatura.
+        card.setStatus(CardStatus.DELETED);
+        cards.save(card);
     }
 
     @Override
@@ -221,6 +223,7 @@ public class CreditCardServiceImpl implements CreditCardService {
     @Transactional(readOnly = true)
     public CreditCard requireCard(UUID cardId) {
         CreditCard card = cards.findById(cardId)
+                .filter(found -> found.getStatus() != CardStatus.DELETED)
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(CreditCard.class.getSimpleName(), cardId));
         accounts.requireAccess(card.getAccountId());
         return card;

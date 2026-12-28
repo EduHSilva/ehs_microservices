@@ -407,7 +407,9 @@ class CreditCardServiceImplTest {
 
         service.delete(cardId);
 
-        verify(cards).delete(card);
+        assertThat(card.getStatus()).isEqualTo(CardStatus.DELETED);
+        verify(cards).save(card);
+        verify(cards, never()).delete(any());
     }
 
     @Test

@@ -143,15 +143,24 @@ public class RecurrenceServiceImpl implements RecurrenceService {
             recurrence.setStatus(request.status());
         }
         Recurrence saved = repository.save(recurrence);
-        // Ocorrências confirmadas são histórico; só as pendentes seguem a nova categoria.
-        if (request.categoryID() != null) {
-            transactionRepository.updatePendingCategoryByRecurrence(
-                    id, saved.getUserId(), saved.getCategory(), saved.isIncome());
-        }
-        if (request.creditCardId() != null || Boolean.TRUE.equals(request.clearCreditCard()) || cardChanged) {
-            transactionRepository.updatePendingCardByRecurrence(id, saved.getUserId(),
-                    saved.getCreditCard() == null ? TransactionEntryType.NORMAL : TransactionEntryType.CARD,
-                    saved.getCreditCard());
+        boolean categoryChanged = request.categoryID() != null;
+        boolean cardUpdate = request.creditCardId() != null || Boolean.TRUE.equals(request.clearCreditCard()) || cardChanged;
+        // Ocorrências confirmadas são histórico; só as pendentes seguem a nova categoria/cartão.
+        if (categoryChanged || cardUpdate) {
+            List<Transaction> pending = transactionRepository.findAllByRecurrenceIdAndUserIdAndStatus(
+                    id, saved.getUserId(), TransactionStatus.PENDING);
+            for (Transaction occurrence : pending) {
+                if (categoryChanged) {
+                    occurrence.setCategory(saved.getCategory());
+                    occurrence.setIncome(saved.isIncome());
+                }
+                if (cardUpdate) {
+                    occurrence.setCreditCard(saved.getCreditCard());
+                    occurrence.setEntryType(saved.getCreditCard() == null
+                            ? TransactionEntryType.NORMAL : TransactionEntryType.CARD);
+                }
+            }
+            if (!pending.isEmpty()) transactionRepository.saveAll(pending);
         }
         return new RecurrenceResponseDTO(saved);
     }
@@ -246,6 +255,7 @@ public class RecurrenceServiceImpl implements RecurrenceService {
         if (creditCardId == null) return null;
         if (income) throw new IllegalArgumentException("Card recurrences must be expenses");
         CreditCard card = creditCardRepository.findById(creditCardId)
+                .filter(found -> found.getStatus() != com.silva.edu.finances.domain.enums.CardStatus.DELETED)
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(CreditCard.class.getSimpleName(), creditCardId));
         if (accountId == null || !accountId.equals(card.getAccountId()))
             throw new IllegalArgumentException("Credit card does not belong to the informed account");

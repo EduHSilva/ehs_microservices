@@ -7,7 +7,6 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.SQLDelete;
-import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.annotations.Filter;
 import org.hibernate.annotations.FilterDef;
@@ -24,7 +23,6 @@ import java.util.UUID;
 @AllArgsConstructor
 @Table(name = "credit_card", indexes = @Index(name = "idx_credit_card_account", columnList = "account_id"))
 @SQLDelete(sql = "UPDATE credit_card SET status = 'DELETED' WHERE id=?")
-@SQLRestriction("status <> 'DELETED'")
 @FilterDef(name = "userFilter", parameters = @ParamDef(name = "userId", type = UUID.class))
 @Filter(name = "userFilter", condition = "user_id = :userId or account_id in (select m.account_id from finance_account_member m where m.user_id = :userId and m.status = 'ACTIVE')")
 public class CreditCard implements Serializable {

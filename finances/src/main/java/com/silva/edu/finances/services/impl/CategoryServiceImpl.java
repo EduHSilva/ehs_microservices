@@ -126,6 +126,7 @@ public class CategoryServiceImpl implements CategoryService {
 
     private Category findEntity(UUID id) {
         Category category = repository.findById(id)
+                .filter(found -> found.getStatus() != CategoryStatus.DELETED)
                 .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(Category.class.getSimpleName(), id));
         if (!accountService.visibleUserIds().contains(category.getUserId()))
             throw new CustomExceptions.EntityNotFoundException(Category.class.getSimpleName(), id);
