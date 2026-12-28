@@ -58,6 +58,10 @@ services:
       start_period: 40s
     networks:
       - backend
+    environment:
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
 
   # --------------------------------------------------
   # ADMIN
@@ -76,6 +80,9 @@ services:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-discover:8761/eureka/
       ADMIN_MONITOR_USER: ${ADMIN_MONITOR_USER:-admin}
       ADMIN_MONITOR_PASSWORD: ${ADMIN_MONITOR_PASSWORD:?ADMIN_MONITOR_PASSWORD obrigatória}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:9091/actuator/health"]
       interval: 20s
@@ -103,6 +110,9 @@ services:
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN obrigatória}
       USERS_SERVICE_URL: ${USERS_SERVICE_URL:-http://users:8181}
       API_SECURITY_SESSION_CACHE_TTL_SECONDS: ${API_SECURITY_SESSION_CACHE_TTL_SECONDS:-30}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/actuator/health"]
       interval: 20s
@@ -151,6 +161,9 @@ services:
       SERVER_URL: ${SERVER_URL:?SERVER_URL obrigatória}
       APP_ACCESS_PATH: ${APP_ACCESS_PATH:-/user/app-access}
       PASSWORD_RESET_PATH: ${PASSWORD_RESET_PATH:-/user/reset-password}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8181/actuator/health"]
       interval: 20s
@@ -220,6 +233,9 @@ services:
       STRIPE_PRICE_ALL_MONTHLY: ${STRIPE_PRICE_ALL_MONTHLY:-}
       STRIPE_PRICE_ALL_QUARTERLY: ${STRIPE_PRICE_ALL_QUARTERLY:-}
       STRIPE_PRICE_ALL_YEARLY: ${STRIPE_PRICE_ALL_YEARLY:-}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8282/actuator/health"]
       interval: 20s
@@ -265,6 +281,9 @@ services:
       BUDGETS_ENTITLEMENTS_CACHE_TTL: ${BUDGETS_ENTITLEMENTS_CACHE_TTL:-60s}
       BUDGETS_ENTITLEMENTS_STALE_TTL: ${BUDGETS_ENTITLEMENTS_STALE_TTL:-24h}
       BUDGETS_ENTITLEMENTS_MAX_ENTRIES: ${BUDGETS_ENTITLEMENTS_MAX_ENTRIES:-10000}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8383/actuator/health"]
       interval: 20s
@@ -302,6 +321,9 @@ services:
 
       SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
       SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8484/actuator/health"]
       interval: 20s
@@ -345,6 +367,9 @@ services:
       FINANCES_ENTITLEMENTS_CACHE_TTL: ${FINANCES_ENTITLEMENTS_CACHE_TTL:-60s}
       FINANCES_ENTITLEMENTS_STALE_TTL: ${FINANCES_ENTITLEMENTS_STALE_TTL:-24h}
       FINANCES_ENTITLEMENTS_MAX_ENTRIES: ${FINANCES_ENTITLEMENTS_MAX_ENTRIES:-10000}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8989/actuator/health"]
       interval: 20s
@@ -375,6 +400,9 @@ services:
       ASSISTANT_FALLBACK_MODEL: ${ASSISTANT_FALLBACK_MODEL:-openai/gpt-oss-20b}
       ASSISTANT_QUOTA_USER: ${ASSISTANT_QUOTA_USER:-60}
       ASSISTANT_QUOTA_GLOBAL: ${ASSISTANT_QUOTA_GLOBAL:-300}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8787/actuator/health"]
       interval: 20s
@@ -410,6 +438,9 @@ services:
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
       SERVER_URL: ${SERVER_URL:?SERVER_URL obrigatória}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8686/actuator/health"]
       interval: 20s
@@ -458,6 +489,9 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-openai/gpt-oss-120b}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:9191/actuator/health"]
       interval: 20s
@@ -514,6 +548,9 @@ services:
       STRAVA_REDIRECT_URI: ${STRAVA_REDIRECT_URI:-}
       STRAVA_RETURN_PATH: ${STRAVA_RETURN_PATH:-/app/fitness/}
       STRAVA_SYNC_DAYS: ${STRAVA_SYNC_DAYS:-30}
+      SENTRY_DSN: ${SENTRY_DSN_FITNESS:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/actuator/health"]
       interval: 20s

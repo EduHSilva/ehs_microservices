@@ -6,6 +6,8 @@ import (
 	"health/router"
 	"health/service/links"
 	"time"
+
+	"github.com/getsentry/sentry-go"
 )
 
 var (
@@ -33,6 +35,8 @@ func main() {
 		logger.ErrF("Configuration initialization failed with error: %v", err)
 		return
 	}
+	config.InitSentry()
+	defer sentry.Flush(2 * time.Second)
 
 	eureka.Register()
 	eureka.StartHeartbeat()

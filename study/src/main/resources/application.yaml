@@ -93,3 +93,10 @@ info:
     name: study
     version: ${APP_VERSION:dev}
     commit: ${GIT_COMMIT:unknown}
+sentry:
+  dsn: "${SENTRY_DSN:}"
+  environment: "${SENTRY_ENVIRONMENT:development}"
+  release: "${SENTRY_RELEASE:ehs-microservices-server@${APP_VERSION:dev}+${GIT_COMMIT:unknown}}"
+  traces-sample-rate: "${SENTRY_TRACES_SAMPLE_RATE:1.0}"
+  logs:
+    enabled: true

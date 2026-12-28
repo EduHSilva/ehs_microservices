@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	sentrygin "github.com/getsentry/sentry-go/gin"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -18,6 +19,7 @@ func Init() {
 	applySwaggerBuildInfo()
 
 	router := gin.Default()
+	router.Use(sentrygin.New(sentrygin.Options{Repanic: true}))
 
 	router.Use(cors.New(cors.Config{
 		AllowOrigins: []string{"*"},
