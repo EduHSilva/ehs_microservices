@@ -30,6 +30,7 @@ public class SecurityConfiguration {
 
         String[] actuatorEndpoints = new String[]{
                 "/actuator/health",
+                "/actuator/health/**",
                 "/actuator/metrics/**",
                 "/actuator/info",
                 "/actuator/loggers/**",
