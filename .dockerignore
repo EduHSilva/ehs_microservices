@@ -1,0 +1,25 @@
+# Segredos e metadados locais nunca entram no contexto de build.
+.env
+.env.*
+!.env.example
+
+.git
+.gitignore
+.github
+.idea
+.vscode
+*.iml
+
+# Artefatos e cache locais
+**/target
+**/.mvn
+**/build
+*.log
+
+# Documentação, planilhas e arquivos que nenhum serviço usa em runtime
+*.md
+*.xlsx
+infra
+scripts
+docker-compose*.yml
+build-and-up.sh

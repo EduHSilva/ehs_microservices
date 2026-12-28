@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
 
   # --------------------------------------------------
@@ -7,6 +13,7 @@ services:
   postgres:
     image: postgres:17
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD obrigatória}
@@ -25,6 +32,7 @@ services:
   rabbitmq:
     image: rabbitmq:4-management
     restart: unless-stopped
+    logging: *default-logging
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER obrigatória}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS obrigatória}
@@ -50,6 +58,7 @@ services:
   service-discover:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/service-discover:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8761/actuator/health"]
       interval: 10s
@@ -70,6 +79,7 @@ services:
   admin:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/admin:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -99,6 +109,7 @@ services:
   gateway:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/gateway:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -129,6 +140,7 @@ services:
   users:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/users:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -180,6 +192,7 @@ services:
   payments:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/payments:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -252,6 +265,7 @@ services:
   budgets:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/budgets:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -300,6 +314,7 @@ services:
   notifications:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/notifications:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -340,6 +355,7 @@ services:
   finances:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/finances:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -386,6 +402,7 @@ services:
   assistant:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/assistant:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -419,6 +436,7 @@ services:
   tasks:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/tasks:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -457,6 +475,7 @@ services:
   study:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/study:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -509,6 +528,7 @@ services:
     image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/fitness:${IMAGE_TAG:-latest}
     platform: linux/amd64
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       service-discover:
         condition: service_healthy
@@ -567,6 +587,7 @@ services:
   nginx:
     image: nginx:1.28-alpine
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       gateway:
         condition: service_healthy
@@ -575,6 +596,12 @@ services:
       - "443:443"
     # Reload periódico para pegar certificados renovados pelo certbot.
     command: /bin/sh -c "while :; do sleep 6h & wait; nginx -s reload; done & nginx -g 'daemon off;'"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     volumes:
       - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./infra/nginx/prod:/etc/nginx/conf.d:ro
@@ -596,6 +623,7 @@ services:
   certbot:
     image: certbot/certbot:latest
     restart: unless-stopped
+    logging: *default-logging
     volumes:
       - letsencrypt:/etc/letsencrypt
       - ./infra/certbot/www:/var/www/certbot

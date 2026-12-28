@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Atualiza a stack da VPS: microservices e/ou sites.
 #
-# Para cada pasta: git pull --ff-only -> docker compose pull -> up -d --force-recreate.
+# Para cada pasta: git pull --ff-only -> docker compose pull -> up -d --force-recreate --wait.
+# Na stack de microservices o IMAGE_TAG é fixado no commit puxado (:<sha> no GHCR);
+# em --wait o deploy falha se algum container não ficar healthy.
 # Uma falha em uma pasta não interrompe as demais; o resumo final lista o que falhou.
 #
 # Uso:
@@ -180,36 +182,49 @@ resolve_site() {
 }
 
 update_stack() { # <diretório> [serviços do compose...]
-  local dir="$1" file
-  shift
+  # Subshell: IMAGE_TAG exportado para a stack de microservices não vaza para os sites.
+  (
+    local dir="$1" file
+    shift
 
-  if [ ! -d "$dir" ]; then
-    warn "Pasta não encontrada: $dir"
-    return 1
-  fi
-  cd "$dir" || return 1
+    if [ ! -d "$dir" ]; then
+      warn "Pasta não encontrada: $dir"
+      exit 1
+    fi
+    cd "$dir" || exit 1
 
-  if [ -d .git ]; then
-    # --ff-only: falha em vez de criar merge inesperado no servidor.
-    git pull --ff-only || return 1
-  else
-    warn "Sem .git em $dir — pulando git pull."
-  fi
+    if [ -d .git ]; then
+      # --ff-only: falha em vez de criar merge inesperado no servidor.
+      git pull --ff-only || exit 1
+    else
+      warn "Sem .git em $dir — pulando git pull."
+    fi
 
-  if ! file="$(find_compose)"; then
-    warn "Nenhum arquivo compose em $dir."
-    return 1
-  fi
-  echo "Compose: $file"
+    # Stack de microservices: fixa a imagem no commit recém-puxado (o workflow
+    # publica :<sha> no GHCR). A variável de ambiente vence o IMAGE_TAG do .env,
+    # então o deploy fica reproduzível e o rollback é só voltar o SHA.
+    if [ "$dir" = "$MICROSERVICES_DIR" ] && [ -d .git ]; then
+      IMAGE_TAG="$(git rev-parse HEAD)" || exit 1
+      export IMAGE_TAG
+      echo "Imagem: IMAGE_TAG=$IMAGE_TAG"
+    fi
 
-  if [ "$#" -gt 0 ]; then
-    echo "Serviços: $*"
-    dc -f "$file" pull "$@" || return 1
-    dc -f "$file" up -d --force-recreate "$@" || return 1
-  else
-    dc -f "$file" pull || return 1
-    dc -f "$file" up -d --force-recreate || return 1
-  fi
+    if ! file="$(find_compose)"; then
+      warn "Nenhum arquivo compose em $dir."
+      exit 1
+    fi
+    echo "Compose: $file"
+
+    # --wait: falha o deploy se algum container ficar unhealthy/crash-loop.
+    if [ "$#" -gt 0 ]; then
+      echo "Serviços: $*"
+      dc -f "$file" pull "$@" || exit 1
+      dc -f "$file" up -d --force-recreate --wait --wait-timeout 300 "$@" || exit 1
+    else
+      dc -f "$file" pull || exit 1
+      dc -f "$file" up -d --force-recreate --wait --wait-timeout 300 || exit 1
+    fi
+  )
 }
 
 if [ "$MODE" != "sites" ]; then

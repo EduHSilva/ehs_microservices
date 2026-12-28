@@ -21,7 +21,7 @@ jobs:
 
   test-java:
     name: Test Java
-    runs-on: ${{ fromJSON('["ubuntu-latest", "self-hosted"]')[github.repository == 'github/docs-internal'] }}
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +38,7 @@ jobs:
 
   test-go:
     name: Test Go
-    runs-on: ${{ fromJSON('["ubuntu-latest", "self-hosted"]')[github.repository == 'github/docs-internal'] }}
+    runs-on: ubuntu-latest
 
     defaults:
       run:
@@ -57,13 +57,40 @@ jobs:
         run: go test ./...
 
   # --------------------------------------------------
+  # COMPOSE PROD VALIDATION
+  # --------------------------------------------------
+
+  validate-compose:
+    name: Validate compose prod
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Docker Compose config
+        # Valores dummy apenas para resolver as variáveis obrigatórias (${VAR:?}).
+        env:
+          POSTGRES_PASSWORD: ci-dummy
+          RABBITMQ_DEFAULT_USER: ci-dummy
+          RABBITMQ_DEFAULT_PASS: ci-dummy
+          GHCR_IMAGE_PREFIX: ghcr.io/example
+          IMAGE_TAG: ci-dummy
+          API_SECURITY_TOKEN_SECRET: ci-dummy
+          INTERNAL_TOKEN: ci-dummy
+          ADMIN_EMAIL: admin@example.com
+          ADMIN_PASSWORD: ci-dummy
+          ADMIN_MONITOR_PASSWORD: ci-dummy
+          SERVER_URL: https://example.com
+        run: docker compose -f docker-compose.prod.yml config -q
+
+  # --------------------------------------------------
   # BUILD AND PUSH - JAVA
   # --------------------------------------------------
 
   build-java-images:
     name: Build Java - ${{ matrix.service }}
     needs: test-java
-    runs-on: ${{ fromJSON('["ubuntu-latest", "self-hosted"]')[github.repository == 'github/docs-internal'] }}
+    runs-on: ubuntu-latest
 
     strategy:
       fail-fast: false
@@ -115,7 +142,7 @@ jobs:
   build-fitness-image:
     name: Build Fitness
     needs: test-go
-    runs-on: ${{ fromJSON('["ubuntu-latest", "self-hosted"]')[github.repository == 'github/docs-internal'] }}
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4

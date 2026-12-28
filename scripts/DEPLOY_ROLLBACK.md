@@ -91,6 +91,10 @@ Antes de subir a nova versão, registrar a tag/commit atual e preferir `IMAGE_TA
 em vez de `latest`. O workflow de build publica imagens com `:<commit-sha>`; com isso o rollback de
 aplicação é feito apenas trocando `IMAGE_TAG` para o valor anterior salvo no backup.
 
+O `scripts/deploy.sh` já exporta `IMAGE_TAG=<sha do commit puxado>` para a stack de microservices (a
+variável de ambiente vence o `.env`) e sobe com `up -d --wait`, falhando se algum container não ficar
+healthy. O `IMAGE_TAG` do `.env` só precisa ser ajustado em rollback ou em `docker compose` manual.
+
 Se o deploy anterior estiver em `latest`, preservar a tag/imagem antiga antes do `pull`:
 
 ```bash
