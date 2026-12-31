@@ -15,6 +15,7 @@ import com.edu.silva.study.infra.exceptions.InvalidRequestException
 import com.edu.silva.study.infra.exceptions.PlanLimitExceededException
 import com.edu.silva.study.infra.review.AbntAnalyzer
 import com.edu.silva.study.infra.review.DocumentTextExtractor
+import com.edu.silva.study.repositories.FolderRepository
 import com.edu.silva.study.repositories.NotesRepository
 import com.edu.silva.study.repositories.SimulationAttemptRepository
 import com.edu.silva.study.repositories.SimulationRepository
@@ -406,6 +407,7 @@ class StudyCreditsStoreIntegrationTest {
             .thenReturn(quizJson)
         val service = SimulationServiceImpl(
             notesRepository,
+            Mockito.mock(FolderRepository::class.java),
             simulationRepository,
             attemptRepository,
             groq,

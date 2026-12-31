@@ -15,6 +15,7 @@ import com.edu.silva.study.infra.ai.GroqQuizClient
 import com.edu.silva.study.infra.config.UserContext
 import com.edu.silva.study.infra.exceptions.EntityNotFoundException
 import com.edu.silva.study.infra.exceptions.InvalidRequestException
+import com.edu.silva.study.repositories.FolderRepository
 import com.edu.silva.study.repositories.NotesRepository
 import com.edu.silva.study.repositories.SimulationAttemptRepository
 import com.edu.silva.study.repositories.SimulationRepository
@@ -34,6 +35,7 @@ import kotlin.math.min
 @Service
 class SimulationServiceImpl(
     private val notesRepository: NotesRepository,
+    private val folderRepository: FolderRepository,
     private val simulationRepository: SimulationRepository,
     private val attemptRepository: SimulationAttemptRepository,
     private val groq: GroqQuizClient,
@@ -195,8 +197,17 @@ class SimulationServiceImpl(
     private fun resolveNotes(userId: UUID, request: SimulationGenerateRequestDTO): List<Notes> {
         val noteIds = request.noteIds?.filterNotNull()?.toSet().orEmpty()
         val folderIds = request.folderIds?.filterNotNull()?.toSet().orEmpty()
+        val subfolderIds = if (folderIds.isNotEmpty()) {
+            folderRepository.findAllByUserIdAndParentIdIn(userId, folderIds).mapNotNull { it.id }.toSet()
+        } else {
+            emptySet()
+        }
         val byId = if (noteIds.isNotEmpty()) notesRepository.findAllByUserIdAndIdIn(userId, noteIds) else emptyList()
-        val byFolder = if (folderIds.isNotEmpty()) notesRepository.findAllByUserIdAndFolderIdIn(userId, folderIds) else emptyList()
+        val byFolder = if (folderIds.isNotEmpty()) {
+            notesRepository.findAllByUserIdAndFolderIdIn(userId, folderIds + subfolderIds)
+        } else {
+            emptyList()
+        }
         val merged = LinkedHashMap<UUID, Notes>()
         (byId + byFolder).forEach { note -> note.id?.let { merged[it] = note } }
         return merged.values.toList()
