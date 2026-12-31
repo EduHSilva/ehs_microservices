@@ -2,8 +2,11 @@ package com.silva.edu.finances.controllers;
 
 import com.edu.silva.common.DefaultResponse;
 import com.silva.edu.finances.domain.dtos.request.InternalCreatePjAccountRequest;
+import com.silva.edu.finances.domain.dtos.request.InternalExpenseTransactionRequest;
 import com.silva.edu.finances.domain.dtos.request.InternalIncomeTransactionRequest;
 import com.silva.edu.finances.domain.dtos.response.CategoryResponseDTO;
+import com.silva.edu.finances.domain.dtos.response.InternalDeleteTransactionResponse;
+import com.silva.edu.finances.domain.dtos.response.InternalExpenseTransactionResponse;
 import com.silva.edu.finances.domain.dtos.response.InternalFinanceAccountResponse;
 import com.silva.edu.finances.domain.dtos.response.InternalIncomeTransactionResponse;
 import com.silva.edu.finances.services.FinanceIntegrationService;
@@ -13,10 +16,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -77,6 +82,33 @@ public class InternalFinanceController {
         requireInternalToken(token);
         return ResponseEntity.ok(new DefaultResponse<>(
                 "Income transaction processed", service.createIncome(request)));
+    }
+
+    @GetMapping("/expense-categories")
+    public ResponseEntity<DefaultResponse<List<CategoryResponseDTO>>> expenseCategories(
+            @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String token) {
+        requireInternalToken(token);
+        return ResponseEntity.ok(new DefaultResponse<>(
+                "Expense categories retrieved", service.listExpenseCategories()));
+    }
+
+    @PostMapping("/transactions/expense")
+    public ResponseEntity<DefaultResponse<InternalExpenseTransactionResponse>> createExpense(
+            @RequestBody @Valid InternalExpenseTransactionRequest request,
+            @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String token) {
+        requireInternalToken(token);
+        return ResponseEntity.ok(new DefaultResponse<>(
+                "Expense transaction processed", service.createExpense(request)));
+    }
+
+    @DeleteMapping("/transactions/expense")
+    public ResponseEntity<DefaultResponse<InternalDeleteTransactionResponse>> deleteExpense(
+            @RequestParam String accountId,
+            @RequestParam String importKey,
+            @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String token) {
+        requireInternalToken(token);
+        return ResponseEntity.ok(new DefaultResponse<>(
+                "Expense transaction processed", service.deleteExpense(accountId, importKey)));
     }
 
     private void requireInternalToken(String token) {

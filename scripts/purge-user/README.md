@@ -26,8 +26,9 @@ COMMIT;  -- ou ROLLBACK no dry-run
 
 | Escopo | Bancos |
 | --- | --- |
-| `all` | `finances` → `budgets` → `payments` → `study` → `tasks` → `health` → `notifications` → `users` |
+| `all` | `finances` → `budgets` → `shops` → `payments` → `study` → `tasks` → `health` → `notifications` → `users` |
 | `budgets` | `budgets` |
+| `shops` | `shops` |
 | `payments` | `payments` (links de pagamento do budgets, assinaturas e mapa de Customers Stripe) |
 | `finances` | `finances` |
 | `study` | `study` + `tasks` (não há task sem study) |
@@ -40,6 +41,7 @@ Ordem interna (respeita as FKs):
 | Banco | Tabelas |
 | --- | --- |
 | `budgets` | `item` → `budgets` → `clients` |
+| `shops` | `purchase_items` → `pending_items` → `purchase_lists` → `products` → `finance_settings` |
 | `payments` | `subscriptions` → `stripe_customers` → `payment_links` (`payment_webhook_events` não tem dados do titular) |
 | `finances` | `transaction_import_audit` → `goal_contribution` → `"transaction"` → `recurrences` → `credit_card` → `monthly_goal` → `category` → `finance_account_member` → `finance_account` → `user_preference` |
 | `study` | `notes` → `project_stages` → `project_versions` → `projects` → `folders` → `focus_sessions` → `flashcards` → `flashcard_decks` |
@@ -51,6 +53,7 @@ Ordem interna (respeita as FKs):
 Regras de escopo por tabela:
 
 - budgets: orçamentos/itens do usuário e também os de clientes dele; `clients` só por `user_id`.
+- shops: itens de compras/pendências e produtos do usuário; `purchase_items`/`pending_items` também por lista/produto do usuário; `finance_settings` só por `user_id`.
 - payments: `payment_links`, `subscriptions` e `stripe_customers` por `user_id` (inclui metadados do cliente do orçamento); não há dados de cartão. A função SQL **não** chama o Stripe: o Customer, as assinaturas e as faturas permanecem na conta Stripe e precisam ser excluídos operacionalmente (painel/API do Stripe) — limitação conhecida.
 - finances: transações/recorrências/cartões/metas da conta própria **ou** do usuário; categorias
   só por `user_id`; membros por `user_id`, e-mail ou conta própria.
@@ -128,7 +131,7 @@ Opções:
 
 | Opção | Default | Função |
 | --- | --- | --- |
-| `--scope` | — | `all`, `budgets`, `finances`, `study`, `fitness` |
+| `--scope` | — | `all`, `budgets`, `shops`, `finances`, `study`, `fitness` |
 | `--dry-run` | — | preflight com `ROLLBACK` em todos os bancos |
 | `--yes` | — | executa de verdade (preflight + backup + `COMMIT`) |
 | `--backup-dir` | `/var/backups/ehs-lgpd` | raiz dos dumps (subpasta por timestamp) |

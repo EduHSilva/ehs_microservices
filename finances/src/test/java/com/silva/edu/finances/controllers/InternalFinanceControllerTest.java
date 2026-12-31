@@ -1,8 +1,11 @@
 package com.silva.edu.finances.controllers;
 
+import com.silva.edu.finances.domain.dtos.request.InternalExpenseTransactionRequest;
 import com.silva.edu.finances.domain.dtos.request.InternalIncomeTransactionRequest;
 import com.silva.edu.finances.domain.dtos.response.CategoryResponseDTO;
 import com.silva.edu.finances.domain.dtos.response.InternalFinanceAccountResponse;
+import com.silva.edu.finances.domain.dtos.response.InternalDeleteTransactionResponse;
+import com.silva.edu.finances.domain.dtos.response.InternalExpenseTransactionResponse;
 import com.silva.edu.finances.domain.dtos.response.InternalIncomeTransactionResponse;
 import com.silva.edu.finances.domain.enums.FinancialAccountType;
 import com.silva.edu.finances.infra.exceptions.GlobalExceptionsHandler;
@@ -161,6 +164,90 @@ class InternalFinanceControllerTest {
     }
 
     @Test
+    void shouldListExpenseCategories() {
+        UUID id = UUID.randomUUID();
+        CategoryResponseDTO category = new CategoryResponseDTO();
+        category.setId(id);
+        category.setTitle("Mercado");
+        category.setColor("#f00");
+        category.setIncome(false);
+        when(service.listExpenseCategories()).thenReturn(List.of(category));
+
+        client.get().uri("/internal/finance/expense-categories")
+                .header("X-Internal-Token", "secret-token")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Expense categories retrieved")
+                .jsonPath("$.data[0].id").isEqualTo(id.toString())
+                .jsonPath("$.data[0].income").isEqualTo(false);
+    }
+
+    @Test
+    void shouldCreateExpenseTransaction() {
+        UUID categoryId = UUID.randomUUID();
+        UUID transactionId = UUID.randomUUID();
+        when(service.createExpense(any())).thenReturn(
+                new InternalExpenseTransactionResponse(transactionId, true));
+
+        client.post().uri("/internal/finance/transactions/expense")
+                .header("X-Internal-Token", "secret-token")
+                .body("""
+                        {
+                          "accountId":"acc-pf",
+                          "categoryId":"%s",
+                          "value":123.45,
+                          "title":"Compra mercado",
+                          "executionDate":"2026-02-10",
+                          "importKey":"shops-list-1",
+                          "importSource":"SHOPS"
+                        }
+                        """.formatted(categoryId))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Expense transaction processed")
+                .jsonPath("$.data.transactionId").isEqualTo(transactionId.toString())
+                .jsonPath("$.data.created").isEqualTo(true);
+
+        ArgumentCaptor<InternalExpenseTransactionRequest> captor =
+                ArgumentCaptor.forClass(InternalExpenseTransactionRequest.class);
+        verify(service).createExpense(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new InternalExpenseTransactionRequest(
+                "acc-pf", categoryId, new BigDecimal("123.45"), "Compra mercado",
+                LocalDate.of(2026, 2, 10), "shops-list-1", "SHOPS"));
+    }
+
+    @Test
+    void shouldRejectInvalidExpenseBody() {
+        client.post().uri("/internal/finance/transactions/expense")
+                .header("X-Internal-Token", "secret-token")
+                .body("""
+                        {"accountId":"acc-pf","value":0,"title":" "}
+                        """)
+                .exchange()
+                .expectStatus().isBadRequest();
+
+        verify(service, never()).createExpense(any());
+    }
+
+    @Test
+    void shouldDeleteExpenseTransaction() {
+        when(service.deleteExpense("acc-pf", "shops-list-1"))
+                .thenReturn(new InternalDeleteTransactionResponse(true));
+
+        client.delete().uri("/internal/finance/transactions/expense?accountId=acc-pf&importKey=shops-list-1")
+                .header("X-Internal-Token", "secret-token")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.message").isEqualTo("Expense transaction processed")
+                .jsonPath("$.data.deleted").isEqualTo(true);
+
+        verify(service).deleteExpense("acc-pf", "shops-list-1");
+    }
+
+    @Test
     void shouldRejectMissingOrInvalidTokenOnAllEndpoints() {
         client.get().uri("/internal/finance/accounts")
                 .exchange()
@@ -201,10 +288,38 @@ class InternalFinanceControllerTest {
                 .exchange()
                 .expectStatus().isForbidden();
 
+        client.get().uri("/internal/finance/expense-categories")
+                .header("X-Internal-Token", "wrong-token")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        client.post().uri("/internal/finance/transactions/expense")
+                .header("X-Internal-Token", "wrong-token")
+                .body("""
+                        {
+                          "accountId":"acc-pf",
+                          "categoryId":"%s",
+                          "value":10,
+                          "title":"T",
+                          "executionDate":"2026-02-10",
+                          "importKey":"k"
+                        }
+                        """.formatted(UUID.randomUUID()))
+                .exchange()
+                .expectStatus().isForbidden();
+
+        client.delete().uri("/internal/finance/transactions/expense?accountId=acc-pf&importKey=k")
+                .header("X-Internal-Token", "wrong-token")
+                .exchange()
+                .expectStatus().isForbidden();
+
         verify(service, never()).listOwnedAccounts();
         verify(service, never()).createPjAccount(any());
         verify(service, never()).listIncomeCategories();
+        verify(service, never()).listExpenseCategories();
         verify(service, never()).createIncome(any());
+        verify(service, never()).createExpense(any());
+        verify(service, never()).deleteExpense(any(), any());
     }
 
     @Test

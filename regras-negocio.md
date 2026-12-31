@@ -18,7 +18,7 @@
     status/`tokenVersion` no `users` com cache curto (`API_SECURITY_SESSION_CACHE_TTL_SECONDS`,
     padrão 30 s) para as demais rotas, então a revogação vale em até esse intervalo
     (com `users` indisponível o gateway responde 503 — falha fechada).
-- O login exige o campo `app` (`ADMIN`, `BUDGETS`, `FINANCES`, `STUDY`, `FITNESS`) e
+- O login exige o campo `app` (`ADMIN`, `BUDGETS`, `SHOPS`, `FINANCES`, `STUDY`, `FITNESS`) e
   aceita `role`. Quando o app tem mais de uma role e o cliente não informa, vale a role
   de auto-cadastro (`AppScope.signupRoles()`; `FITNESS` → `HEALTH_USER`). Se a conta
   ainda não tem a role do app, o login envia o link de vínculo e responde **202 sem
@@ -106,6 +106,7 @@
 | --- | --- |
 | `ADMIN` | `ADMIN` |
 | `BUDGETS` | `BUDGETS` |
+| `SHOPS` | `SHOPS` |
 | `FINANCES` | `FINANCES` |
 | `STUDY` | `STUDY` |
 | `FITNESS` | `HEALTH_USER`, `HEALTH_PERSONAL`, `HEALTH_NUTRITIONIST` |
@@ -117,7 +118,7 @@
   rota; com a role, a criação de modelos é ilimitada.
 - Role `ADMIN` só existe via seed; não pode ser concedida nem removida pela API.
 - Roles de ADMIN são geridas apenas por ADMIN; o próprio usuário não altera as suas.
-- O gateway valida token e, para os serviços com `AppScope` (`budgets`, `finances`,
+- O gateway valida token e, para os serviços com `AppScope` (`budgets`, `shops`, `finances`,
   `study`, `fitness`), exige `aud` (app) + role da rota; injeta `X-User-ID` e
   `X-User-Roles` (CSV). O serviço de destino confia nesses headers.
 - O `payments` não tem `AppScope` próprio: o gateway valida o JWT, injeta
@@ -140,7 +141,7 @@
   (`/internal/entitlements?userId=`, usado pelos gates do Fitness),
   `payments -> users` (`/internal/profiles?ids=`),
   `finances -> payments` (`/internal/entitlements?userId=`, usado pelos gates de plano),
-  `budgets -> finances` (`/internal/finance/**`), `study -> payments`
+  `budgets -> finances` (`/internal/finance/**`), `shops -> finances` (`/internal/finance/accounts`, `/internal/finance/expense-categories` e `/internal/finance/transactions/expense`), `study -> payments`
   (`/internal/study/credit-purchases`) e `payments -> study`
   (`/internal/study/credits/confirm`) usam o segredo compartilhado `X-Internal-Token`
   (comparação em tempo constante; ausente/errado/blank → 403, falha fechada) e nunca são
@@ -347,6 +348,14 @@
 - **Corpo do 402 (sem envelope):** `{"code":"PLAN_LIMIT_EXCEEDED","feature":"activeStudents"|"workoutTemplates"|"mealTemplates","limit":<n>,"current":<n>,"message":"<pt-BR amigável>"}`.
   Os fronts tratam 402 como oferta de upgrade; `X-User-ID` ausente = 401 e role/domínio
   ausente = 403 continuam distintos.
+
+## 5.6 Compras: integração com Finanças
+
+- O app Compras persiste produtos, lista pendente, compras concluídas, itens e configuração de integração no serviço `shops` (banco `shops`); cada usuário recebe o catálogo padrão de produtos de forma lazy quando ainda não tem produtos. Todos os dados são isolados por `user_id` (`X-User-ID` do gateway) e os IDs são UUIDs.
+- **Despesa automática por lista:** a configuração do usuário (`GET/PUT /shops/finance-settings`) escolhe `syncEnabled`, uma conta própria do Finanças (PF ou PJ, incluindo a PF padrão criada de forma lazy) e uma categoria de **saída**; as opções vêm de `/shops/finance-settings/accounts` e `/categories`, que consultam as rotas internas do Finanças (`/internal/finance/accounts` e `/internal/finance/expense-categories`). Ativar exige os três campos e valida conta/categoria contra o Finanças; não há gate de plano próprio no Compras.
+- **Sincronização:** concluir pendência, editar/excluir item, editar lista ou fazer retry (`POST /shops/purchase-lists/{id}/finance-sync/retry`) recalcula o total da lista (soma `quantity * unitPrice`, 2 casas) e chama `POST /internal/finance/transactions/expense` com `X-Internal-Token` + `X-User-ID`, usando `importKey = shops-list-{listId}`, `importSource = SHOPS`, título da lista e `executionDate = data da lista`. Settings ausentes/desativadas → `financeSyncStatus=SKIPPED`; settings ativas incompletas ou erro do Finanças → `FAILED` com `financeSyncError` (até 500 chars, sem quebrar a operação local); sucesso → `SYNCED` com `financeTransactionId`/`financeSyncedAt`/`financeAccountId`. A idempotência é garantida no Finanças pelo `importKey`; trocar a conta configurada exclui a despesa antiga (`DELETE /internal/finance/transactions/expense`) antes de recriar na nova conta; lista sem itens/total zerado exclui a despesa existente e volta a `NONE`.
+- **Exclusão de lista:** remove a despesa no Finanças (se já houve conta sincronizada) antes de apagar itens e lista; se o Finanças estiver indisponível a exclusão falha com 502/503 e a lista permanece (pode ser tentada novamente). Falhas de integração respondem 502/503/409/4xx conforme o cliente interno, sem expor tokens ou URLs.
+- **LGPD:** `lgpd_purge_user` do `shops` apaga `purchase_items`, `pending_items`, `purchase_lists`, `products` e `finance_settings` do titular em ordem FK-safe e com drift check; o catálogo padrão semeado pertence ao próprio usuário e é apagado junto.
 
 ## 6. Exclusão de dados
 

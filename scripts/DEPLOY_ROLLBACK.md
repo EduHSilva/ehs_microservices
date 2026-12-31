@@ -13,7 +13,7 @@ Runbook operacional da stack de produção em `/opt/stacks/microservices` e dos 
 
 - Stack de microservices: `/opt/stacks/microservices`, compose `docker-compose.prod.yml`.
 - Sites/SPAs: um diretório por site em `/opt/stacks/sites/`, cada um com seu `docker-compose.prod.yml`.
-- Bancos PostgreSQL (8): `users`, `payments`, `budgets`, `notifications`, `finances`, `tasks`, `health`, `study`.
+- Bancos PostgreSQL (9): `users`, `payments`, `budgets`, `shops`, `notifications`, `finances`, `tasks`, `health`, `study`.
 - Volumes nomeados que **não podem ser apagados**: `postgres-data`, `rabbitmq-data`, `letsencrypt`.
 - Nunca executar `docker compose down -v`, remover volumes ou apagar certificados para tentar corrigir deploy.
 - Nunca imprimir `.env`, senhas, tokens ou segredos em logs/terminal. Evitar `docker compose config`,
@@ -37,7 +37,7 @@ STAMP="$(date -u +%Y%m%d-%H%M%S)"
 OUT="/var/backups/ehs/$STAMP"
 sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "$OUT"
 
-DBS="users payments budgets notifications finances tasks health study"
+DBS="users payments budgets shops notifications finances tasks health study"
 for db in $DBS; do
   sudo docker compose -f docker-compose.prod.yml exec -T postgres \
     sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$1"' _ "$db" > "$OUT/$db.dump"
@@ -180,18 +180,18 @@ backup para o servidor (ex.: `/var/backups/ehs/<STAMP>`) e confirmar o `SHA256SU
 ```bash
 cd /opt/stacks/microservices
 sudo docker compose -f docker-compose.prod.yml stop \
-  service-discover admin gateway users payments budgets notifications finances assistant tasks study fitness nginx certbot
+  service-discover admin gateway users payments budgets shops notifications finances assistant tasks study fitness nginx certbot
 ```
 
 Manter os containers de infraestrutura (`postgres`, `rabbitmq`) e nunca remover volumes.
 
-### 2. Restaurar os 8 bancos
+### 2. Restaurar os 9 bancos
 
 ```bash
 BACKUP_DIR="/var/backups/ehs/<STAMP>"
 cd /opt/stacks/microservices
 
-for db in users payments budgets notifications finances tasks health study; do
+for db in users payments budgets shops notifications finances tasks health study; do
   echo "Restaurando $db..."
   sudo docker compose -f docker-compose.prod.yml exec -T postgres \
     sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \

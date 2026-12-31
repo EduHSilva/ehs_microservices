@@ -76,6 +76,14 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     @Override
+    public List<CategoryResponseDTO> listExpenseCategories() {
+        UUID userId = UserContext.getUser();
+        seedDefaults(userId);
+        return repository.findAllByUserIdAndIncomeFalseOrderByTitleAsc(userId)
+                .stream().map(CategoryResponseDTO::new).toList();
+    }
+
+    @Override
     public Category ensureInvestmentCategory(UUID userId) {
         seedDefaults(userId);
         return repository.findFirstByUserIdAndClassification(userId, CategoryClassification.INVESTMENT)

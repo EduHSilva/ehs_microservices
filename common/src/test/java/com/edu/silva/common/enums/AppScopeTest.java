@@ -16,6 +16,7 @@ class AppScopeTest {
         assertThat(AppScope.ADMIN.requiredRoles()).containsExactly("ADMIN");
         assertThat(AppScope.FINANCES.requiredRoles()).containsExactly("FINANCES");
         assertThat(AppScope.BUDGETS.requiredRoles()).containsExactly("BUDGETS");
+        assertThat(AppScope.SHOPS.requiredRoles()).containsExactly("SHOPS");
         assertThat(AppScope.STUDY.requiredRoles()).containsExactly("STUDY");
         assertThat(AppScope.FITNESS.requiredRoles())
                 .containsExactlyInAnyOrder("HEALTH_USER", "HEALTH_PERSONAL", "HEALTH_NUTRITIONIST");
@@ -26,6 +27,7 @@ class AppScopeTest {
         assertThat(AppScope.ADMIN.signupRoles()).isEmpty();
         assertThat(AppScope.FINANCES.signupRoles()).containsExactly("FINANCES");
         assertThat(AppScope.BUDGETS.signupRoles()).containsExactly("BUDGETS");
+        assertThat(AppScope.SHOPS.signupRoles()).containsExactly("SHOPS");
         assertThat(AppScope.STUDY.signupRoles()).containsExactly("STUDY");
         assertThat(AppScope.FITNESS.signupRoles()).containsExactly("HEALTH_USER");
     }
@@ -39,6 +41,7 @@ class AppScopeTest {
     @Test
     void shouldAllowWhenRoleMatchesScope() {
         assertThat(AppScope.FINANCES.allows(List.of("FINANCES"))).isTrue();
+        assertThat(AppScope.SHOPS.allows(List.of("SHOPS"))).isTrue();
         assertThat(AppScope.STUDY.allows(List.of("STUDY"))).isTrue();
         assertThat(AppScope.FITNESS.allows(List.of("HEALTH_USER"))).isTrue();
         assertThat(AppScope.FITNESS.allows(List.of("HEALTH_PERSONAL"))).isTrue();
@@ -74,6 +77,7 @@ class AppScopeTest {
     void shouldResolveAllKnownServices() {
         assertThat(AppScope.fromService("admin")).contains(AppScope.ADMIN);
         assertThat(AppScope.fromService("budgets")).contains(AppScope.BUDGETS);
+        assertThat(AppScope.fromService("shops")).contains(AppScope.SHOPS);
         assertThat(AppScope.fromService("study")).contains(AppScope.STUDY);
         assertThat(AppScope.fromService("fitness")).contains(AppScope.FITNESS);
     }

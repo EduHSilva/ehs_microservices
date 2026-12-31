@@ -23,6 +23,8 @@ public interface CategoryRepository extends JpaRepository<Category, UUID> {
     Page<Category> findAllByUserIdIn(@Param("userIds") Collection<UUID> userIds, Pageable pageable);
     @Query("select c from Category c where c.userId = :userId and c.income = true and " + ACTIVE + " order by c.title asc")
     List<Category> findAllByUserIdAndIncomeTrueOrderByTitleAsc(@Param("userId") UUID userId);
+    @Query("select c from Category c where c.userId = :userId and c.income = false and " + ACTIVE + " order by c.title asc")
+    List<Category> findAllByUserIdAndIncomeFalseOrderByTitleAsc(@Param("userId") UUID userId);
     @Query("select c from Category c where c.userId = :userId and c.classification = :classification and c.income = false and " + ACTIVE)
     Optional<Category> findFirstByUserIdAndClassification(@Param("userId") UUID userId,
                                                          @Param("classification") CategoryClassification classification);

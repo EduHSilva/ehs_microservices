@@ -20,6 +20,8 @@ public interface CategoryService {
 
     List<CategoryResponseDTO> listIncomeCategories();
 
+    List<CategoryResponseDTO> listExpenseCategories();
+
     CategoryResponseDTO findById(UUID id);
 
     CategoryResponseDTO update(UUID id, UpdateCategoryRequestDTO request);

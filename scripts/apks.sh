@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Gera APKs de debug de todos os projetos EHS que têm app Android.
 #
-# Apps com API (finances, fitness, study) são compilados em dois sabores:
+# Apps com API (finances, fitness, study, shops) são compilados em dois sabores:
 #   local -> http://10.0.2.2/        (localhost da máquina visto pelo emulador)
 #   prod  -> https://www.appsehs.com/
-# EHS Compras é offline (dados só no dispositivo) e gera um único APK "offline".
+# Todos os apps atuais usam API; o sabor offline continua aceito para apps futuros offline.
 #
 # Uso:
-#   ./apks.sh                       # local + prod + offline (todos os apps)
+#   ./apks.sh                       # local + prod (todos os apps)
 #   ./apks.sh prod                  # só produção
 #   ./apks.sh local                 # só local
-#   ./apks.sh offline               # só o app offline (Compras)
+#   ./apks.sh offline               # só apps offline (atualmente nenhum)
 #   ./apks.sh prod finances         # produção, só o app de Finanças
 #   ./apks.sh local finances study  # local, só Finanças e Estudos
 #
@@ -39,7 +39,7 @@ APPS=(
   "ehs_finances|finances|ehs.finances.apiBaseUrl"
   "ehs_fitness|fitness|fitness.apiBaseUrl"
   "ehs_study|study|studyflow.apiBaseUrl"
-  "ehs_shops|shops|"
+  "ehs_shops|shops|ehs.shops.apiBaseUrl"
 )
 
 log() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -54,13 +54,12 @@ usage() {
   cat <<'USAGE'
 Uso: apks.sh [ambiente...] [app...]
 
-Ambientes: local, prod, offline   (sem ambiente = todos)
+Ambientes: local, prod, offline   (sem ambiente = local e prod; offline só para apps offline)
 Apps:      finances, fitness, study, shops   (sem app = todos)
 
 Exemplos:
   bash apks.sh prod
   bash apks.sh local finances
-  bash apks.sh offline
   bash apks.sh prod finances fitness
 USAGE
 }
@@ -92,7 +91,7 @@ for arg in "$@"; do
 done
 
 if [ ${#ENVS[@]} -eq 0 ]; then
-  ENVS=(local prod offline)
+  ENVS=(local prod)
 fi
 
 want_env() { for e in "${ENVS[@]}"; do [ "$e" = "$1" ] && return 0; done; return 1; }
@@ -218,7 +217,7 @@ mkdir -p "$OUT_DIR"
   echo
   echo "local  -> $LOCAL_API_BASE_URL (10.0.2.2 é o host visto pelo emulador Android)"
   echo "prod   -> $PROD_API_BASE_URL"
-  echo "offline-> sem API, dados apenas no dispositivo (EHS Compras)"
+  echo "offline-> sem API, dados apenas no dispositivo (nenhum app offline no momento)"
   echo
   echo "Instalação: adb install -r <arquivo.apk>"
   echo "Celular físico no sabor local: use LOCAL_API_BASE_URL=http://<IP-da-máquina>/"

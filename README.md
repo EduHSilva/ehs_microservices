@@ -17,6 +17,7 @@ navegador / apps
       │
       ├── users (8181)          autenticação, roles, empresas, funcionários/ajudantes/terceiros, perfis internos
       ├── budgets (8383)        clientes, orçamentos, kanban
+      ├── shops (9292)          listas de compras, preços e integração com Finanças
       ├── finances (8989)       contas, transações, metas, cartões, compartilhamento
       ├── assistant (8787)      chat SSE somente leitura do Finanças (somente ADMIN)
       ├── tasks (8686)          tarefas/lembretes compartilhados (Study + Orçamentos)
@@ -31,7 +32,7 @@ PostgreSQL 17 (dev 5433) / RabbitMQ 4 (5672, painel 15672)
 Integrações externas: Groq (assistant/study), SMTP Gmail (notifications), API de exercícios (fitness), Stripe (payments)
 ```
 
-O `gateway` expõe cada serviço pelo prefixo do nome (`/users/**`, `/budgets/**`, `/finances/**`, `/assistant/**`, `/tasks/**`, `/study/**`, `/fitness/**`, `/notifications/**`, `/payments/**`) e remove o prefixo antes de encaminhar. Também existem aliases explícitos:
+O `gateway` expõe cada serviço pelo prefixo do nome (`/users/**`, `/budgets/**`, `/shops/**`, `/finances/**`, `/assistant/**`, `/tasks/**`, `/study/**`, `/fitness/**`, `/notifications/**`, `/payments/**`) e remove o prefixo antes de encaminhar. Também existem aliases explícitos:
 
 - `/health/**` → raiz do `fitness` (mesmas rotas de `/fitness/**`, sem o prefixo).
 - `/admin/**` → painel Spring Boot Admin (em produção o nginx devolve 404; acesso por túnel SSH).
@@ -47,6 +48,7 @@ O `gateway` expõe cada serviço pelo prefixo do nome (`/users/**`, `/budgets/**
 | [`users`](users/README.md) | 8181 | `users` | Java | Cadastro/login, JWT, roles, empresas, funcionários/ajudantes/terceiros, links de acesso e perfis internos |
 | [`payments`](payments/README.md) | 8282 | `payments` | Java | Links Stripe Connect (destination charge para o prestador) com taxa embutida, assinaturas, entitlements, webhooks e callback interno de status para o `budgets` |
 | [`budgets`](budgets/README.md) | 8383 | `budgets` | Java | Clientes, orçamentos, itens, aprovação pública, kanban, cobrança por link e integração de pagamentos recebidos com o Finanças (plano pago) |
+| [`shops`](shops/README.md) | 9292 | `shops` | Java | Produtos, lista pendente, compras concluídas, histórico de preços e sincronização de cada lista como despesa no Finanças |
 | [`notifications`](notifications/README.md) | 8484 | `notifications` | Java | Consumo da fila de e-mail, templates i18n, SMTP e histórico |
 | [`finances`](finances/README.md) | 8989 | `finances` | Java | Contas PF/PJ, compartilhamento, transações, importação, recorrências, cartões, metas, projeções e rotas internas para o `budgets`/assistant |
 | [`assistant`](assistant/README.md) | 8787 | — | Java | Chat SSE somente leitura do Finanças via Groq (somente ADMIN) |
@@ -64,17 +66,17 @@ Os bancos são criados por [`init.sql`](init.sql) em volumes novos. O schema é 
 - Spring Boot Admin (dev, via nginx ou gateway): `http://localhost/admin/`
 - RabbitMQ management (dev): `http://localhost:15672` (prefixo `/rabbitmq` via nginx)
 - PostgreSQL: `localhost:5433` (usuário/senha padrão de dev: `postgres`/`postgres`)
-- Swagger/OpenAPI (público via gateway): `/users/swagger-ui/index.html`, `/budgets/swagger-ui/index.html`, `/finances/swagger-ui/index.html`, `/tasks/swagger-ui/index.html`, `/study/swagger-ui/index.html`; no `fitness`: `/fitness/swagger/index.html`.
+- Swagger/OpenAPI (público via gateway): `/users/swagger-ui/index.html`, `/budgets/swagger-ui/index.html`, `/shops/swagger-ui/index.html`, `/finances/swagger-ui/index.html`, `/tasks/swagger-ui/index.html`, `/study/swagger-ui/index.html`; no `fitness`: `/fitness/swagger/index.html`.
 - Webhooks públicos do Stripe (via gateway): `POST /payments/webhooks/stripe` (assinaturas e links de orçamento) e `POST /payments/webhooks/stripe/connect` (eventos de conta conectada e pagamentos via Connect).
 - Geração de link de pagamento do orçamento (autenticada): `POST /budgets/budgets/{id}/payment-link`; onboarding/status Stripe Connect do prestador (autenticados): `GET /payments/connect/account`, `POST /payments/connect/onboarding`, `POST /payments/connect/dashboard`.
-- Configuração da integração com o Finanças (autenticada, plano pago): `GET/PUT /budgets/finance-settings`; reprocessamento manual: `POST /budgets/budgets/{id}/finance-sync/retry`.
+- Configuração da integração com o Finanças (autenticada): orçamentos no plano pago `GET/PUT /budgets/finance-settings` e reprocessamento `POST /budgets/budgets/{id}/finance-sync/retry`; Compras `GET/PUT /shops/finance-settings` e reprocessamento `POST /shops/purchase-lists/{id}/finance-sync/retry`.
 
 ## Pré-requisitos
 
 - Docker + Docker Compose.
 - JDK 25+ para compilar/testar os módulos Java (o projeto tem target **25**; JDK 27 também compila). Configure o Project SDK e o Maven Runner do IntelliJ com um desses JDKs — não é necessário JDK 26.
 - Go 1.26+ apenas para desenvolver/testar o `fitness` fora do Docker.
-- Opcionais: chave da Groq (`GROQ_API_KEY`) para `assistant`/simulado do `study`; credenciais SMTP Gmail para envio real de e-mails; API de exercícios para o `fitness`; chaves do Stripe (`STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`) para cobrança por link e assinaturas (sem elas o `payments` sobe e os endpoints de pagamento respondem 503); `STRIPE_CONNECT_WEBHOOK_SECRET` e `PAYMENTS_CONNECT_*` para Connect (sem o segredo Connect o webhook de conta conectada responde 503; taxas padrão `3.99`% + `39` centavos); `FINANCES_SERVICE_URL` para o `budgets` integrar com o Finanças (`http://localhost:8989` local; `http://finances:8989` no compose) e `BUDGETS_ENTITLEMENTS_*` para ajustar timeout/cache do plano.
+- Opcionais: chave da Groq (`GROQ_API_KEY`) para `assistant`/simulado do `study`; credenciais SMTP Gmail para envio real de e-mails; API de exercícios para o `fitness`; chaves do Stripe (`STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`) para cobrança por link e assinaturas (sem elas o `payments` sobe e os endpoints de pagamento respondem 503); `STRIPE_CONNECT_WEBHOOK_SECRET` e `PAYMENTS_CONNECT_*` para Connect (sem o segredo Connect o webhook de conta conectada responde 503; taxas padrão `3.99`% + `39` centavos); `FINANCES_SERVICE_URL` para o `budgets`/`shops` integrarem com o Finanças (`http://localhost:8989` local; `http://finances:8989` no compose) e `BUDGETS_ENTITLEMENTS_*` para ajustar timeout/cache do plano.
 
 ## Rodando localmente
 
@@ -121,7 +123,7 @@ No IntelliJ, selecione o JDK 25+ como SDK do projeto e do Maven e rode os testes
 
 - `test-java`: `mvn clean verify` em Java 25.
 - `test-go`: `go test ./...` no `fitness` (Go 1.26.5).
-- Em `main`, tags `v*` e execução manual: build e push no GHCR das imagens Java dos 11 serviços deployáveis (`Dockerfile` multi-stage com builder Maven/Temurin 25 e runtime Temurin 25 JRE) e da imagem do `fitness` (`linux/amd64`).
+- Em `main`, tags `v*` e execução manual: build e push no GHCR das imagens Java dos 12 serviços deployáveis (`Dockerfile` multi-stage com builder Maven/Temurin 25 e runtime Temurin 25 JRE) e da imagem do `fitness` (`linux/amd64`).
 
 ## Produção
 
@@ -137,7 +139,7 @@ A purga completa por titular é manual e documentada em [`scripts/purge-user/REA
 
 ## Autenticação e escopo
 
-Resumo: o login (`POST /users/auth/login`) recebe `app` (`ADMIN`, `BUDGETS`, `FINANCES`, `STUDY`, `FITNESS`) e `role` opcional; o JWT resultante carrega `sub`, `aud`, `roles`, `iss=auth` e `ver` (`tokenVersion`). O gateway valida assinatura/expiração/emissor e injeta `X-User-ID`, `X-User-Roles` e, para `tasks`/`assistant`, `X-App-Scope`; exige `aud` e role compatíveis nos serviços com `AppScope` (`budgets`, `finances`, `study`, `fitness`) — `users` é exceção (o próprio serviço valida roles/admin), `tasks` segue o escopo compartilhado e o `assistant` exige token `FINANCES` de usuário `ADMIN`. Rotas `/internal/**` nunca são expostas pelo gateway; as únicas rotas públicas do `payments` são os webhooks do Stripe (`/payments/webhooks/stripe` e `/payments/webhooks/stripe/connect`). No fluxo de pagamento, o `budgets` orquestra: chama o `payments` por rota interna autenticada por `X-Internal-Token`, e o `payments` devolve a atualização de status ao `budgets` pelo mesmo segredo; após o pagamento, o `budgets` cria a receita no Finanças via `/internal/finance/transactions/income` (também com `X-Internal-Token`) quando a integração está ativa no plano pago. Detalhes e limitações (como a janela de revogação de JWT fora do `users`) estão em [`regras-negocio.md`](regras-negocio.md) e [`gateway/README.md`](gateway/README.md).
+Resumo: o login (`POST /users/auth/login`) recebe `app` (`ADMIN`, `BUDGETS`, `SHOPS`, `FINANCES`, `STUDY`, `FITNESS`) e `role` opcional; o JWT resultante carrega `sub`, `aud`, `roles`, `iss=auth` e `ver` (`tokenVersion`). O gateway valida assinatura/expiração/emissor e injeta `X-User-ID`, `X-User-Roles` e, para `tasks`/`assistant`, `X-App-Scope`; exige `aud` e role compatíveis nos serviços com `AppScope` (`budgets`, `shops`, `finances`, `study`, `fitness`) — `users` é exceção (o próprio serviço valida roles/admin), `tasks` segue o escopo compartilhado e o `assistant` exige token `FINANCES` de usuário `ADMIN`. Rotas `/internal/**` nunca são expostas pelo gateway; as únicas rotas públicas do `payments` são os webhooks do Stripe (`/payments/webhooks/stripe` e `/payments/webhooks/stripe/connect`). No fluxo de pagamento, o `budgets` orquestra: chama o `payments` por rota interna autenticada por `X-Internal-Token`, e o `payments` devolve a atualização de status ao `budgets` pelo mesmo segredo; após o pagamento, o `budgets` cria a receita no Finanças via `/internal/finance/transactions/income` (também com `X-Internal-Token`) quando a integração está ativa no plano pago; o `shops` cria/atualiza/exclui a despesa de cada lista via `/internal/finance/transactions/expense` (e lista contas/categorias de saída em `/internal/finance/**`) conforme a configuração do usuário. Detalhes e limitações (como a janela de revogação de JWT fora do `users`) estão em [`regras-negocio.md`](regras-negocio.md) e [`gateway/README.md`](gateway/README.md).
 
 ## Documentação relacionada
 

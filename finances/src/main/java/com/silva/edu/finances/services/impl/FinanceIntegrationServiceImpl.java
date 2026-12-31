@@ -1,9 +1,12 @@
 package com.silva.edu.finances.services.impl;
 
 import com.silva.edu.finances.domain.dtos.request.CreateFinanceAccountRequest;
+import com.silva.edu.finances.domain.dtos.request.InternalExpenseTransactionRequest;
 import com.silva.edu.finances.domain.dtos.request.InternalIncomeTransactionRequest;
 import com.silva.edu.finances.domain.dtos.response.CategoryResponseDTO;
 import com.silva.edu.finances.domain.dtos.response.FinanceAccountResponse;
+import com.silva.edu.finances.domain.dtos.response.InternalDeleteTransactionResponse;
+import com.silva.edu.finances.domain.dtos.response.InternalExpenseTransactionResponse;
 import com.silva.edu.finances.domain.dtos.response.InternalFinanceAccountResponse;
 import com.silva.edu.finances.domain.dtos.response.InternalIncomeTransactionResponse;
 import com.silva.edu.finances.domain.entities.Category;
@@ -35,6 +38,7 @@ import java.util.UUID;
 public class FinanceIntegrationServiceImpl implements FinanceIntegrationService {
 
     private static final String DEFAULT_IMPORT_SOURCE = "BUDGETS";
+    private static final String DEFAULT_EXPENSE_IMPORT_SOURCE = "SHOPS";
 
     private final FinanceAccountRepository accounts;
     private final FinanceAccountService accountService;
@@ -53,9 +57,9 @@ public class FinanceIntegrationServiceImpl implements FinanceIntegrationService 
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<InternalFinanceAccountResponse> listOwnedAccounts() {
         UUID user = UserContext.getUser();
+        accountService.getOrCreatePersonalDefault();
         return accounts.findAllByOwnerId(user).stream().map(this::toResponse).toList();
     }
 
@@ -69,6 +73,11 @@ public class FinanceIntegrationServiceImpl implements FinanceIntegrationService 
     @Override
     public List<CategoryResponseDTO> listIncomeCategories() {
         return categoryService.listIncomeCategories();
+    }
+
+    @Override
+    public List<CategoryResponseDTO> listExpenseCategories() {
+        return categoryService.listExpenseCategories();
     }
 
     @Override
@@ -113,6 +122,83 @@ public class FinanceIntegrationServiceImpl implements FinanceIntegrationService 
         Transaction saved = transactions.save(transaction);
 
         return new InternalIncomeTransactionResponse(saved.getId(), true);
+    }
+
+    @Override
+    public InternalExpenseTransactionResponse createExpense(InternalExpenseTransactionRequest request) {
+        UUID user = UserContext.getUser();
+        String accountId = request.accountId().trim();
+        FinanceAccount account = accountService.requireAccount(accountId);
+        if (!account.getOwnerId().equals(user)) {
+            throw new CustomExceptions.BadRequestException(
+                    "A conta de destino deve ser uma conta própria");
+        }
+
+        String importKey = request.importKey().trim();
+        Category category = categories.findById(request.categoryId())
+                .filter(found -> found.getStatus() != com.silva.edu.finances.domain.enums.CategoryStatus.DELETED)
+                .filter(found -> user.equals(found.getUserId()))
+                .orElseThrow(() -> new CustomExceptions.EntityNotFoundException(
+                        Category.class.getSimpleName(), request.categoryId()));
+        if (category.isIncome()) {
+            throw new CustomExceptions.BadRequestException(
+                    "A categoria selecionada deve ser uma categoria de saída");
+        }
+
+        Optional<Transaction> existing = transactions.findByImportKeyIncludingDeleted(user, accountId, importKey);
+        Transaction transaction;
+        boolean created;
+        if (existing.isPresent()) {
+            transaction = existing.get();
+            created = false;
+        } else {
+            transaction = new Transaction();
+            transaction.setUserId(user);
+            transaction.setAccountId(accountId);
+            transaction.setImportKey(importKey);
+            created = true;
+        }
+        transaction.setImportSource(hasText(request.importSource())
+                ? request.importSource().trim() : DEFAULT_EXPENSE_IMPORT_SOURCE);
+        transaction.setTitle(request.title().trim());
+        transaction.setValue(request.value());
+        transaction.setIncome(false);
+        transaction.setExecutionDate(Date.from(request.executionDate().atTime(12, 0).toInstant(ZoneOffset.UTC)));
+        transaction.setStatus(TransactionStatus.OK);
+        transaction.setEntryType(TransactionEntryType.NORMAL);
+        transaction.setCategory(category);
+        Transaction saved = transactions.save(transaction);
+
+        return new InternalExpenseTransactionResponse(saved.getId(), created);
+    }
+
+    @Override
+    public InternalDeleteTransactionResponse deleteExpense(String accountId, String importKey) {
+        String normalizedAccount = trimToNull(accountId);
+        String normalizedKey = trimToNull(importKey);
+        if (normalizedAccount == null || normalizedKey == null) {
+            throw new CustomExceptions.BadRequestException(
+                    "Informe a conta e a chave de importação da despesa");
+        }
+        UUID user = UserContext.getUser();
+        Optional<Transaction> existing =
+                transactions.findByImportKeyIncludingDeleted(user, normalizedAccount, normalizedKey);
+        if (existing.isEmpty()
+                || existing.get().getStatus() == TransactionStatus.DELETED) {
+            return new InternalDeleteTransactionResponse(false);
+        }
+        Transaction transaction = existing.get();
+        transaction.setStatus(TransactionStatus.DELETED);
+        transactions.save(transaction);
+        return new InternalDeleteTransactionResponse(true);
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private InternalFinanceAccountResponse toResponse(FinanceAccount account) {

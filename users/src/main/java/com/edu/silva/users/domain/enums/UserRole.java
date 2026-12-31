@@ -10,6 +10,7 @@ public enum UserRole {
     HEALTH_USER("health_user"),
     HEALTH_PERSONAL("health_personal"),
     HEALTH_NUTRITIONIST("health_nutritionist"),
+    SHOPS("shops"),
     STUDY("study");
 
     private final String role;
