@@ -5,7 +5,7 @@ API gateway reativo (**Spring Cloud Gateway WebFlux**) e única porta de entrada
 ## Configuração
 
 - Porta: `8080` (`spring.application.name=gateway`).
-- `spring.cloud.gateway.server.webflux.discovery.locator.enabled=true` (service id em minúsculas): cada serviço registrado (`users`, `budgets`, `finances`, `assistant`, `tasks`, `study`, `fitness`, `notifications`, `payments`) vira rota `/<servico>/**`; o prefixo é removido antes de chegar ao serviço.
+- `spring.cloud.gateway.server.webflux.discovery.locator.enabled=true` (service id em minúsculas): cada serviço registrado (`users`, `budgets`, `shops`, `finances`, `assistant`, `tasks`, `study`, `fitness`, `notifications`, `payments`) vira rota `/<servico>/**`; o prefixo é removido antes de chegar ao serviço.
 - Rotas explícitas:
   - `/health`, `/health/**` → `lb://fitness`, `RewritePath` remove `/health` (alias para as rotas do `fitness`).
   - `/admin`, `/admin/**` → `lb://admin`, `RewritePath` remove `/admin` e envia `X-Forwarded-Prefix: /admin`.
@@ -22,7 +22,7 @@ API gateway reativo (**Spring Cloud Gateway WebFlux**) e única porta de entrada
 4. Demais rotas exigem `Authorization: Bearer <token>`; token ausente, inválido/expirado ou sem `sub` → **401**.
 5. **Sessão atual** (exceto `users`, que valida status/`tokenVersion` na própria `SecurityFilter`): o `sub` precisa ser UUID e o gateway consulta `GET /internal/sessions/{id}` no `users` (com `X-Internal-Token`) validando `status=OK` e `tokenVersion == ver` do JWT. Resultado: `VALID` segue o fluxo; `REVOKED` (usuário bloqueado/excluído, versão divergente ou inexistente) → **401**; falha ao consultar o `users` (erro/timeout/token interno ausente) → **503** (falha fechada). A consulta é cacheada por usuário por `API_SECURITY_SESSION_CACHE_TTL_SECONDS` (padrão `30 s`, máximo de 10 mil entradas); um token com `ver` maior que o cache força nova consulta (ex.: senha trocada e novo login).
 6. **Escopo**:
-   - Serviços com `AppScope` (`budgets`, `finances`, `study`, `fitness`): exige `aud` igual ao app e role permitida (`AppScope.allows`, com `ADMIN` passando em todos). Caso contrário → **403**.
+   - Serviços com `AppScope` (`budgets`, `shops`, `finances`, `study`, `fitness`): exige `aud` igual ao app e role permitida (`AppScope.allows`, com `ADMIN` passando em todos). Caso contrário → **403**.
    - `users` é exceção intencional: o gateway exige apenas um JWT válido (sem restringir `aud`/role) porque o serviço é compartilhado por todos os produtos; a proteção administrativa fica no próprio `users` (`@OnlyAdmin`/`@PreAuthorize`, 403 para não-ADMIN).
    - `tasks` é compartilhado: aceita token de `BUDGETS` ou `STUDY` com a role correspondente e injeta `X-App-Scope` com o app do token; qualquer outro `aud`/role → **403**.
    - `assistant` só aceita token `FINANCES` de usuário com role `ADMIN` e injeta `X-App-Scope=FINANCES`.

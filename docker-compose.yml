@@ -280,6 +280,38 @@ services:
     expose:
       - "8383"
 
+  shops:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: shops
+        APP_VERSION: ${APP_VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    container_name: shops
+    restart: unless-stopped
+    depends_on:
+      service-discover:
+        condition: service_healthy
+      admin:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://localhost:9292/actuator/health" ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-discover:8761/eureka/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shops
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SERVER_URL: ${SERVER_URL:-http://localhost}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-local-internal-token}
+      FINANCES_SERVICE_URL: ${FINANCES_SERVICE_URL:-http://finances:8989}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+    expose:
+      - "9292"
+
 
   notifications:
     build:

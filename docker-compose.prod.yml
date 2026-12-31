@@ -308,6 +308,41 @@ services:
       - backend
 
   # --------------------------------------------------
+  # SHOPS
+  # --------------------------------------------------
+
+  shops:
+    image: ${GHCR_IMAGE_PREFIX:?GHCR_IMAGE_PREFIX obrigatória}/shops:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      service-discover:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-discover:8761/eureka/
+
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shops
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD obrigatória}
+
+      SERVER_URL: ${SERVER_URL:?SERVER_URL obrigatória}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN obrigatória}
+      FINANCES_SERVICE_URL: ${FINANCES_SERVICE_URL:-http://finances:8989}
+      SENTRY_DSN: ${SENTRY_DSN_SERVER:-}
+      SENTRY_ENVIRONMENT: production
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9292/actuator/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 50s
+    networks:
+      - backend
+
+  # --------------------------------------------------
   # NOTIFICATIONS
   # --------------------------------------------------
 

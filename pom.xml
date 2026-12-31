@@ -24,6 +24,7 @@
         <module>users</module>
         <module>payments</module>
         <module>budgets</module>
+        <module>shops</module>
         <module>notifications</module>
         <module>finances</module>
         <module>assistant</module>

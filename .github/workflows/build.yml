@@ -102,6 +102,7 @@ jobs:
           - users
           - payments
           - budgets
+          - shops
           - notifications
           - finances
           - assistant
