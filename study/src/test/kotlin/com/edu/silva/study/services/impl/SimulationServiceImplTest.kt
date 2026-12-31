@@ -2,6 +2,7 @@ package com.edu.silva.study.services.impl
 
 import com.edu.silva.study.domain.dto.requests.SimulationAttemptRequestDTO
 import com.edu.silva.study.domain.dto.requests.SimulationGenerateRequestDTO
+import com.edu.silva.study.domain.entities.Folder
 import com.edu.silva.study.domain.entities.Notes
 import com.edu.silva.study.domain.entities.Simulation
 import com.edu.silva.study.domain.entities.SimulationAttempt
@@ -10,6 +11,7 @@ import com.edu.silva.study.infra.config.RequestTimeZone
 import com.edu.silva.study.infra.config.UserContext
 import com.edu.silva.study.infra.exceptions.EntityNotFoundException
 import com.edu.silva.study.infra.exceptions.InvalidRequestException
+import com.edu.silva.study.repositories.FolderRepository
 import com.edu.silva.study.repositories.NotesRepository
 import com.edu.silva.study.repositories.SimulationAttemptRepository
 import com.edu.silva.study.repositories.SimulationRepository
@@ -31,6 +33,7 @@ import java.util.UUID
 class SimulationServiceImplTest {
 
     private lateinit var notesRepository: NotesRepository
+    private lateinit var folderRepository: FolderRepository
     private lateinit var simulationRepository: SimulationRepository
     private lateinit var attemptRepository: SimulationAttemptRepository
     private lateinit var groq: GroqQuizClient
@@ -41,6 +44,7 @@ class SimulationServiceImplTest {
     @BeforeEach
     fun setUp() {
         notesRepository = Mockito.mock(NotesRepository::class.java)
+        folderRepository = Mockito.mock(FolderRepository::class.java)
         simulationRepository = Mockito.mock(SimulationRepository::class.java)
         attemptRepository = Mockito.mock(SimulationAttemptRepository::class.java)
         groq = Mockito.mock(GroqQuizClient::class.java)
@@ -55,7 +59,7 @@ class SimulationServiceImplTest {
             if (attempt.id == null) attempt.id = UUID.randomUUID()
             attempt
         }
-        service = SimulationServiceImpl(notesRepository, simulationRepository, attemptRepository, groq, ObjectMapper(), StubStudyCreditsService())
+        service = SimulationServiceImpl(notesRepository, folderRepository, simulationRepository, attemptRepository, groq, ObjectMapper(), StubStudyCreditsService())
         user = UUID.randomUUID()
         UserContext.setUser(user)
     }
@@ -122,6 +126,42 @@ class SimulationServiceImplTest {
         assertThat(capturedPrompt).contains("Nota da pasta")
         Mockito.verify(notesRepository).findAllByUserIdAndFolderIdIn(user, setOf(folderId))
         Mockito.verifyNoMoreInteractions(notesRepository)
+    }
+
+    @Test
+    fun `generate includes notes from subfolders when parent folder is selected`() {
+        val parentId = UUID.randomUUID()
+        val childId = UUID.randomUUID()
+        val parent = Folder(id = parentId, name = "Biologia", userId = user)
+        val child = Folder(id = childId, name = "Citologia", userId = user, parent = parent)
+        val parentNote = note(title = "Nota da pasta")
+        val childNote = note(title = "Nota da subpasta")
+        Mockito.`when`(folderRepository.findAllByUserIdAndParentIdIn(user, setOf(parentId)))
+            .thenReturn(listOf(child))
+        Mockito.`when`(notesRepository.findAllByUserIdAndFolderIdIn(user, setOf(parentId, childId)))
+            .thenReturn(listOf(parentNote, childNote))
+        stubGroq { quizJson() }
+
+        service.generate(SimulationGenerateRequestDTO(folderIds = listOf(parentId)))
+
+        assertThat(capturedPrompt).contains("### Nota: Nota da pasta")
+        assertThat(capturedPrompt).contains("### Nota: Nota da subpasta")
+        Mockito.verify(notesRepository).findAllByUserIdAndFolderIdIn(user, setOf(parentId, childId))
+    }
+
+    @Test
+    fun `generate resolves notes by subfolder id`() {
+        val childId = UUID.randomUUID()
+        val childNote = note(title = "Nota da subpasta")
+        Mockito.`when`(folderRepository.findAllByUserIdAndParentIdIn(user, setOf(childId)))
+            .thenReturn(emptyList())
+        Mockito.`when`(notesRepository.findAllByUserIdAndFolderIdIn(user, setOf(childId)))
+            .thenReturn(listOf(childNote))
+        stubGroq { quizJson() }
+
+        service.generate(SimulationGenerateRequestDTO(folderIds = listOf(childId)))
+
+        assertThat(capturedPrompt).contains("### Nota: Nota da subpasta")
     }
 
     @Test

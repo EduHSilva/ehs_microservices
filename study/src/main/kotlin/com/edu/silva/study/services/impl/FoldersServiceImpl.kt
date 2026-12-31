@@ -6,6 +6,7 @@ import com.edu.silva.study.domain.dto.responses.NoteResponseDTO
 import com.edu.silva.study.domain.entities.Folder
 import com.edu.silva.study.domain.entities.Notes
 import com.edu.silva.study.infra.exceptions.EntityNotFoundException
+import com.edu.silva.study.infra.exceptions.InvalidRequestException
 import com.edu.silva.study.repositories.FolderRepository
 import com.edu.silva.study.infra.config.UserContext
 import com.edu.silva.study.services.FoldersService
@@ -24,7 +25,7 @@ class FoldersServiceImpl(
 
     override fun findAll(page: Int, size: Int): Page<FolderResponseDTO> {
         val pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdDate"))
-        return repository.findAllByUserId(UserContext.getUser(), pageable).map { it.toResponse() }
+        return repository.findAllByUserIdAndParentIsNull(UserContext.getUser(), pageable).map { it.toResponse() }
     }
 
     override fun findById(id: UUID?): FolderResponseDTO {
@@ -32,7 +33,11 @@ class FoldersServiceImpl(
     }
 
     override fun add(request: FolderRequestDTO): FolderResponseDTO {
-        val folder = Folder(name = request.name, userId = UserContext.getUser())
+        val parent = request.parentId?.let { findEntity(it) }
+        if (parent?.parent != null) {
+            throw InvalidRequestException("Subpastas são permitidas apenas um nível abaixo da pasta principal")
+        }
+        val folder = Folder(name = request.name, userId = UserContext.getUser(), parent = parent)
         return repository.save(folder).toResponse()
     }
 
@@ -58,7 +63,9 @@ class FoldersServiceImpl(
         return FolderResponseDTO(
             id = id!!,
             name = name,
-            notes = notes.map { it.toResponse() }.toCollection(ArrayList())
+            notes = notes.map { it.toResponse() }.toCollection(ArrayList()),
+            parentId = parent?.id,
+            subfolders = subfolders.map { it.toResponse() }.toCollection(ArrayList())
         )
     }
 

@@ -8,5 +8,6 @@ import java.util.UUID
 
 interface FolderRepository : JpaRepository<Folder, UUID> {
     fun findByIdAndUserId(id: UUID, userId: UUID): java.util.Optional<Folder>
-    fun findAllByUserId(userId: UUID, pageable: Pageable): Page<Folder>
+    fun findAllByUserIdAndParentIsNull(userId: UUID, pageable: Pageable): Page<Folder>
+    fun findAllByUserIdAndParentIdIn(userId: UUID, parentIds: Collection<UUID>): List<Folder>
 }

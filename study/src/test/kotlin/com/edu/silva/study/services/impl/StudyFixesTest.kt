@@ -10,6 +10,7 @@ import com.edu.silva.study.infra.config.UserContext
 import com.edu.silva.study.repositories.FlashcardAudioRepository
 import com.edu.silva.study.repositories.FlashcardDeckRepository
 import com.edu.silva.study.repositories.FlashcardRepository
+import com.edu.silva.study.repositories.FolderRepository
 import com.edu.silva.study.repositories.NotesRepository
 import com.edu.silva.study.services.FlashcardAudioValidator
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -56,7 +57,7 @@ class StudyFixesTest {
         val attemptRepository = Mockito.mock(com.edu.silva.study.repositories.SimulationAttemptRepository::class.java)
         Mockito.`when`(simulationRepository.saveAndFlush(Mockito.any(com.edu.silva.study.domain.entities.Simulation::class.java)))
             .thenAnswer { it.arguments[0] }
-        val service = SimulationServiceImpl(notesRepository, simulationRepository, attemptRepository, groq, ObjectMapper(), StubStudyCreditsService())
+        val service = SimulationServiceImpl(notesRepository, Mockito.mock(FolderRepository::class.java), simulationRepository, attemptRepository, groq, ObjectMapper(), StubStudyCreditsService())
 
         val response = service.generate(SimulationGenerateRequestDTO(noteIds = listOf(noteId)))
 

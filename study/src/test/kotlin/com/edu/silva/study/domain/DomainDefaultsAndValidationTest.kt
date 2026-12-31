@@ -120,6 +120,8 @@ class DomainDefaultsAndValidationTest {
         assertThat(folder.name).isEmpty()
         assertThat(folder.userId).isNull()
         assertThat(folder.notes).isEmpty()
+        assertThat(folder.parent).isNull()
+        assertThat(folder.subfolders).isEmpty()
         assertThat(folder.createdDate).isNull()
         assertThat(folder.updatedDate).isNull()
 
